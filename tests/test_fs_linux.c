@@ -1,0 +1,218 @@
+#define _POSIX_C_SOURCE 200809L
+
+#include "std_lib/fs.h"
+#include "std_lib/test.h"
+
+#include <stdlib.h>
+#include <unistd.h>
+
+static char *temp_dir(void)
+{
+    return mkdtemp(arena_strdup(TEST_ARENA, "/tmp/std_lib-fs-XXXXXX"));
+}
+
+TEST_CASE(paths)
+{
+    TEST_EXPECT_STR(string_view_s(fs_join(TEST_ARENA, "a", "b")), "a/b");
+    TEST_EXPECT_STR(string_view_s(fs_join(TEST_ARENA, "a/", "b")), "a/b");
+    TEST_EXPECT_STR(string_view_s(fs_join(TEST_ARENA, "a", "/b")), "/b");
+    TEST_EXPECT_STR(string_view_s(fs_join(TEST_ARENA, "", "b")), "b");
+    TEST_EXPECT_STR(string_view_s(fs_join(TEST_ARENA, "a", "")), "a");
+    TEST_EXPECT_STR(fs_dir(SV("name")), "");
+    TEST_EXPECT_STR(fs_dir(SV("/name")), "/");
+    TEST_EXPECT_STR(fs_dir(SV("/a/b")), "/a");
+    TEST_EXPECT_STR(fs_base(SV("a/b\\c")), "b\\c");
+    TEST_EXPECT_STR(fs_base(SV("a/")), "");
+    TEST_EXPECT_STR(fs_ext(SV("a.b/.profile")), "");
+    TEST_EXPECT_STR(fs_stem(SV("a.b/.profile")), ".profile");
+    TEST_EXPECT_STR(fs_ext(SV("..")), "");
+    String_View path = sv_slice(SV("a/b.tar.gz.extra"), 0, 10);
+    TEST_EXPECT_STR(fs_stem(path), "b.tar");
+    TEST_EXPECT_STR(fs_ext(path), ".gz");
+    TEST_PASS();
+}
+
+TEST_CASE(file_io)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *file = fs_join(TEST_ARENA, dir, "å b.bin");
+    uint8_t *data;
+    const uint8_t *mapping;
+    size_t size;
+    TEST_EXPECT_INT(fs_read_file(TEST_ARENA, file, &data, &size), ERR_NOT_FOUND);
+    TEST_EXPECT_INT(fs_map_file(file, &mapping, &size), ERR_NOT_FOUND);
+    TEST_EXPECT_INT(fs_read_file(TEST_ARENA, dir, &data, &size), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_map_file(dir, &mapping, &size), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_write_file(dir, NULL, 0), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_write_file(file, NULL, 1), ERR_INVALID_ARGUMENT);
+
+    const uint8_t bytes[] = {0, 42, 0xff, 0, 1};
+    TEST_ASSERT(fs_write_file(file, bytes, sizeof(bytes)) == ERR_OK);
+    TEST_ASSERT(fs_read_file(TEST_ARENA, file, &data, &size) == ERR_OK);
+    TEST_ASSERT(size == sizeof(bytes));
+    TEST_EXPECT(memcmp(data, bytes, size) == 0 && data[size] == 0);
+    TEST_ASSERT(fs_map_file(file, &mapping, &size) == ERR_OK);
+    TEST_ASSERT(size == sizeof(bytes));
+    TEST_EXPECT(memcmp(mapping, bytes, size) == 0);
+    fs_unmap_file(mapping, size);
+
+    TEST_ASSERT(fs_write_file(file, NULL, 0) == ERR_OK);
+    TEST_ASSERT(fs_read_file(TEST_ARENA, file, &data, &size) == ERR_OK);
+    TEST_EXPECT(data && size == 0 && data[0] == 0);
+    TEST_ASSERT(fs_map_file(file, &mapping, &size) == ERR_OK);
+    TEST_EXPECT(mapping == NULL && size == 0);
+    fs_unmap_file(mapping, size);
+    TEST_EXPECT_INT(fs_remove_all(arena_printf(TEST_ARENA, "%s/", file)), ERR_NOT_DIR);
+    TEST_EXPECT_INT(fs_remove_all(file), ERR_OK);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(many_children)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    for (int i = 0; i < 40; ++i)
+        TEST_ASSERT(fs_write_file(arena_printf(TEST_ARENA, "%s/%d", dir, i), NULL, 0) == ERR_OK);
+    Fs_Entry entry;
+    TEST_ASSERT(fs_read_entry(TEST_ARENA, dir, &entry) == ERR_OK);
+    TEST_ASSERT(entry.child_count == 40);
+    for (size_t i = 0; i < entry.child_count; ++i)
+        TEST_EXPECT(fs_is_file(entry.children[i].buffer));
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(entries)
+{
+    char *root = temp_dir();
+    TEST_ASSERT(root);
+    char *child = fs_join(TEST_ARENA, root, "sub");
+    char *nested = fs_join(TEST_ARENA, child, "nested");
+    char *file = fs_join(TEST_ARENA, root, "data");
+    TEST_EXPECT_INT(fs_make_dir_all(arena_printf(TEST_ARENA, "%s//sub/nested/", root)), ERR_OK);
+    TEST_EXPECT_INT(fs_make_dir_all(nested), ERR_OK);
+    TEST_ASSERT(fs_write_file(file, "abc", 3) == ERR_OK);
+    TEST_EXPECT_INT(fs_make_dir_all(fs_join(TEST_ARENA, file, "x")), ERR_NOT_DIR);
+    TEST_EXPECT(fs_exists(file) && fs_is_file(file) && !fs_is_dir(file));
+    TEST_EXPECT(fs_exists(nested) && fs_is_dir(nested) && !fs_is_file(nested));
+
+    Fs_Entry dir, entry;
+    TEST_ASSERT(fs_read_entry(TEST_ARENA, root, &dir) == ERR_OK);
+    TEST_ASSERT(dir.is_dir && dir.child_count == 2);
+    TEST_EXPECT(dir.path.buffer != root);
+    TEST_EXPECT_STR(dir.path, root);
+    TEST_EXPECT(dir.name.buffer == fs_base(dir.path).buffer);
+    int seen_file = 0, seen_dir = 0;
+    for (size_t i = 0; i < dir.child_count; ++i)
+    {
+        String_View path = dir.children[i];
+        TEST_ASSERT(path.buffer[path.length] == 0);
+        TEST_ASSERT(fs_read_entry(TEST_ARENA, path.buffer, &entry) == ERR_OK);
+        if (entry.is_dir)
+        {
+            TEST_EXPECT_STR(path, child);
+            TEST_ASSERT(entry.child_count == 1);
+            TEST_EXPECT_STR(entry.children[0], nested);
+            ++seen_dir;
+        }
+        else
+        {
+            TEST_EXPECT_STR(path, file);
+            TEST_EXPECT_STR(entry.name, "data");
+            TEST_EXPECT_UINT(entry.size, 3);
+            TEST_EXPECT(!entry.children && entry.child_count == 0);
+            ++seen_file;
+        }
+    }
+    TEST_EXPECT(seen_file == 1 && seen_dir == 1);
+    TEST_ASSERT(fs_read_entry(TEST_ARENA, nested, &entry) == ERR_OK);
+    TEST_EXPECT(entry.is_dir && !entry.children && !entry.child_count);
+    TEST_EXPECT_INT(fs_remove_all(root), ERR_OK);
+    TEST_EXPECT(!fs_exists(root));
+    TEST_EXPECT_INT(fs_read_entry(TEST_ARENA, root, &entry), ERR_NOT_FOUND);
+    TEST_PASS();
+}
+
+TEST_CASE(symlinks)
+{
+    char *root = temp_dir();
+    TEST_ASSERT(root);
+    char *target = fs_join(TEST_ARENA, root, "target");
+    char *file = fs_join(TEST_ARENA, target, "keep");
+    char *dir = fs_join(TEST_ARENA, root, "dir");
+    char *link = fs_join(TEST_ARENA, dir, "link");
+    TEST_ASSERT(fs_make_dir_all(target) == ERR_OK && fs_make_dir_all(dir) == ERR_OK);
+    TEST_ASSERT(fs_write_file(file, NULL, 0) == ERR_OK);
+    TEST_ASSERT(symlink(target, link) == 0);
+    Fs_Entry entry;
+    char *with_slash = arena_printf(TEST_ARENA, "%s/", link);
+    TEST_ASSERT(fs_read_entry(TEST_ARENA, with_slash, &entry) == ERR_OK);
+    TEST_EXPECT(!entry.children && entry.child_count == 0);
+    TEST_EXPECT_INT(fs_remove_all(with_slash), ERR_OK);
+    TEST_EXPECT(fs_is_file(file));
+    TEST_ASSERT(symlink(target, link) == 0);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_EXPECT(fs_is_file(file));
+    TEST_EXPECT_INT(fs_remove_all(root), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(run)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    int status;
+    String_View output;
+    const char *args[] = {"sh", "-c", "printf '%s' \"$1\"; printf err >&2; exit 127", "sh", "a b $x"};
+    TEST_ASSERT(fs_run(TEST_ARENA, args, 5, dir, &status, &output) == ERR_OK);
+    TEST_EXPECT_INT(status, 127);
+    TEST_EXPECT_STR(output, "a b $xerr");
+    TEST_EXPECT(output.buffer[output.length] == 0);
+
+    const char *pwd[] = {"/bin/pwd"};
+    TEST_ASSERT(fs_run(TEST_ARENA, pwd, 1, dir, &status, &output) == ERR_OK);
+    TEST_EXPECT_STR(output, arena_printf(TEST_ARENA, "%s\n", dir));
+    const char *large[] = {"head", "-c", "262144", "/dev/zero"};
+    TEST_ASSERT(fs_run(TEST_ARENA, large, 4, NULL, &status, &output) == ERR_OK);
+    TEST_EXPECT_INT(status, 0);
+    TEST_EXPECT_UINT(output.length, 262144);
+    const char *no_capture[] = {"false"};
+    TEST_ASSERT(fs_run(NULL, no_capture, 1, NULL, &status, NULL) == ERR_OK);
+    TEST_EXPECT_INT(status, 1);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(run_errors)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    int status;
+    String_View output;
+    const char *pwd[] = {"/bin/pwd"};
+    const char *missing[] = {"./missing"};
+    TEST_EXPECT_INT(fs_run(TEST_ARENA, missing, 1, dir, &status, &output), ERR_NOT_FOUND);
+    TEST_EXPECT_INT(fs_run(NULL, missing, 1, dir, &status, NULL), ERR_NOT_FOUND);
+    TEST_EXPECT_INT(fs_run(NULL, pwd, 0, NULL, &status, NULL), ERR_INVALID_ARGUMENT);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_EXPECT_INT(fs_run(NULL, pwd, 1, dir, &status, NULL), ERR_NOT_FOUND);
+    TEST_PASS();
+}
+
+TEST_CASE(environment)
+{
+    TEST_ASSERT(setenv("TMPDIR", "/tmp/my dir", 1) == 0);
+    char *value = fs_temp_dir(TEST_ARENA);
+    TEST_ASSERT(setenv("TMPDIR", "", 1) == 0);
+    TEST_EXPECT_STR(string_view_s(value), "/tmp/my dir");
+    TEST_EXPECT(fs_getenv(TEST_ARENA, "TMPDIR") == NULL);
+    TEST_EXPECT_STR(string_view_s(fs_temp_dir(TEST_ARENA)), "/tmp");
+    TEST_ASSERT(unsetenv("TMPDIR") == 0);
+    TEST_EXPECT(fs_getenv(TEST_ARENA, "TMPDIR") == NULL);
+    TEST_EXPECT_STR(string_view_s(fs_temp_dir(TEST_ARENA)), "/tmp");
+    TEST_PASS();
+}
+
+TEST_SUITE(paths, file_io, entries, many_children, symlinks, run, run_errors, environment)

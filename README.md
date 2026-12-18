@@ -109,7 +109,7 @@ Each header begins with a usage example. In brief:
 | `arr.h` | `Arr(T, N)`, a fixed-capacity array stored inline. |
 | `darr.h` | `DArr(T)`, a dynamic array that grows in an arena. |
 | `map.h` | `Map(K, V)`, a generic hash map in an arena, with optional hash and equality callbacks. |
-| `str_map.h` | `Str_Map`, a map from strings to `size_t` that copies its keys. |
+| `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |
 | `fs.h` | Whole-file reads and writes, memory mapping, directories, path helpers, running programs and environment variables. |
 | `error.h` | `Error`, the result codes returned by `fs.h`. |

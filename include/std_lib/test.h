@@ -18,6 +18,8 @@ reported and count as failures, and the named tests that exist still run.
 Each test gets a fresh arena, `TEST_ARENA`, released when it ends.
 
 TEST_BUILD_DIR names the build directory, where tests find helper programs ("build" unless defined).
+TEST_STRUCTURAL_TYPING is 1 when the compiler treats anonymous structs with the same fields as one
+type (the modified tcc). Tests that rely on it skip themselves elsewhere, such as in sanitizer builds.
 
 Include this header in exactly one file per executable (it defines the runner).
 */
@@ -35,6 +37,14 @@ Include this header in exactly one file per executable (it defines the runner).
 
 #ifndef TEST_BUILD_DIR
 #define TEST_BUILD_DIR "build"
+#endif
+
+#ifndef TEST_STRUCTURAL_TYPING
+#ifdef __TINYC__
+#define TEST_STRUCTURAL_TYPING 1
+#else
+#define TEST_STRUCTURAL_TYPING 0
+#endif
 #endif
 
 typedef struct Test_State

@@ -111,7 +111,8 @@ TEST_CASE(remove_and_reinsert)
         TEST_EXPECT_UINT(get_or(&m, string_view_s(key), 0), i % 2 ? i : i + 1000);
     }
 
-    // Churning through removed slots never fills the table.
+    // Churning through removed keys never grows the table.
+    size_t cap = m.cap;
     for (size_t i = 0; i < 10000; ++i)
     {
         snprintf(key, sizeof(key), "churn%zu", i);
@@ -119,7 +120,7 @@ TEST_CASE(remove_and_reinsert)
         TEST_ASSERT(str_map_remove(&m, string_view_s(key)));
     }
     TEST_EXPECT_UINT(m.count, 100);
-    TEST_EXPECT(m.used < m.cap);
+    TEST_EXPECT_UINT(m.cap, cap);
     TEST_PASS();
 }
 
@@ -131,7 +132,7 @@ TEST_CASE(growth)
     {
         snprintf(key, sizeof(key), "%zu", i * 7919);
         str_map_set(&m, string_view_s(key), i);
-        TEST_ASSERT(m.used * 4 <= m.cap * 3);
+        TEST_ASSERT(m.count * 4 <= m.cap * 3);
     }
     TEST_EXPECT_UINT(m.count, 5000);
     TEST_EXPECT((m.cap & (m.cap - 1)) == 0);
@@ -155,11 +156,10 @@ TEST_CASE(clearing)
     str_map_set(&m, SV("b"), 2);
     str_map_remove(&m, SV("b"));
     size_t cap = m.cap;
-    Str_Map_Slot *slots = m.slots;
+    String_View *keys = m.keys;
     str_map_clear(&m);
     TEST_EXPECT_UINT(m.count, 0);
-    TEST_EXPECT_UINT(m.used, 0);
-    TEST_EXPECT(m.cap == cap && m.slots == slots);
+    TEST_EXPECT(m.cap == cap && m.keys == keys);
     TEST_EXPECT(!str_map_get(&m, SV("a"), NULL));
 
     str_map_set(&m, SV("b"), 3);
@@ -168,4 +168,32 @@ TEST_CASE(clearing)
     TEST_PASS();
 }
 
-TEST_SUITE(copied_keys, updates, collisions, remove_and_reinsert, growth, clearing)
+#if TEST_STRUCTURAL_TYPING
+// Reads a map through the generic type, which a Str_Map is. Passed by value: the compiler
+// accepts structurally equal struct values, but warns about pointers to them.
+static size_t generic_get(Map(String_View, size_t) m, String_View key)
+{
+    size_t value = 0;
+    map_get(&m, key, &value);
+    return value;
+}
+
+#endif
+
+TEST_CASE(generic_map)
+{
+#if !TEST_STRUCTURAL_TYPING
+    TEST_SKIP("needs structural typing");
+#else
+    Str_Map m = {.arena = TEST_ARENA};
+    char buffer[] = "shared";
+    str_map_set(&m, string_view_s(buffer), 42);
+    buffer[0] = 'X';
+    TEST_EXPECT_UINT(generic_get(m, SV("shared")), 42);
+    TEST_EXPECT_UINT(generic_get(m, string_view_s(buffer)), 0);
+    TEST_EXPECT(map_get(&m, SV("shared"), NULL));
+    TEST_PASS();
+#endif
+}
+
+TEST_SUITE(copied_keys, updates, collisions, remove_and_reinsert, growth, clearing, generic_map)

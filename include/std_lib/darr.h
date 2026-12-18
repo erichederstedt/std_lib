@@ -48,26 +48,15 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
         darr__a->length == darr__a->cap; \
     })
 
-static inline void *darr__grow(Arena *arena, void *data, size_t *cap, size_t needed, size_t elem_size)
-{
-    // arena_grow allocates at least eight slots initially and doubles existing capacity.
-    size_t limit = PTRDIFF_MAX / elem_size;
-    if (!arena || needed > limit || (*cap ? *cap > limit / 2 : limit < 8))
-        return data;
-
-    arena_grow(arena, &data, cap, needed, elem_size);
-    return data;
-}
-
 // Reserve space for at least N elements without changing length. Reserve and push return
 // false for a missing arena or an oversized request. Arena allocation failures abort.
 #define darr_reserve(A, N)                                                           \
     ({                                                                               \
         __typeof__(&(A)) darr__r = &(A);                                             \
         size_t darr__n = (N);                                                        \
-        if (darr__n > darr__r->cap)                                                  \
-            darr__r->data = darr__grow(darr__r->arena, darr__r->data, &darr__r->cap, \
-                                       darr__n, sizeof(*darr__r->data));             \
+        if (darr__r->arena && darr__n > darr__r->cap)                                \
+            darr__r->data = arena__try_grow(darr__r->arena, darr__r->data,           \
+                &darr__r->cap, darr__n, sizeof(*darr__r->data));                     \
         darr__n <= darr__r->cap;                                                     \
     })
 

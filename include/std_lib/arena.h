@@ -63,6 +63,8 @@ Growable arrays: a pointer, a count and a capacity, all plain variables or field
 `arena_grow` makes room for `needed` elements, at least doubling the capacity.
 */
 void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t elem_size);
+// For DArr, leave the original buffer and capacity unchanged on size overflow.
+void *arena__try_grow(Arena *arena, void *data, size_t *cap, size_t needed, size_t elem_size);
 
 #define ARRAY_RESERVE(arena, data, cap, needed) \
     arena_grow((arena), (void **)&(data), &(cap), (needed), sizeof(*(data)))

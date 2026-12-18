@@ -35,9 +35,14 @@ size_t arena__add(size_t a, size_t b)
     return a + b;
 }
 
+static int array_fits(size_t count, size_t elem_size)
+{
+    return elem_size && count <= PTRDIFF_MAX / elem_size;
+}
+
 size_t arena__array_size(size_t count, size_t elem_size)
 {
-    if (!elem_size || count > PTRDIFF_MAX / elem_size)
+    if (!array_fits(count, elem_size))
         abort();
     return count * elem_size;
 }
@@ -155,16 +160,25 @@ void *arena_realloc(Arena *arena, void *old, size_t old_size, size_t new_size)
     return p;
 }
 
-void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t elem_size)
+void *arena__try_grow(Arena *arena, void *data, size_t *cap, size_t needed, size_t elem_size)
 {
-    if (needed <= *cap)
-        return;
-    size_t new_cap = *cap ? arena__add(*cap, *cap) : 8;
+    if (needed <= *cap || *cap > SIZE_MAX / 2)
+        return data;
+    size_t new_cap = *cap ? *cap * 2 : 8;
     if (new_cap < needed)
         new_cap = needed;
-    size_t bytes = arena__array_size(new_cap, elem_size);
-    *data = arena_realloc(arena, *data, *cap * elem_size, bytes);
+    if (!array_fits(new_cap, elem_size))
+        return data;
+    data = arena_realloc(arena, data, *cap * elem_size, new_cap * elem_size);
     *cap = new_cap;
+    return data;
+}
+
+void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t elem_size)
+{
+    *data = arena__try_grow(arena, *data, cap, needed, elem_size);
+    if (needed > *cap)
+        abort();
 }
 
 void *arena_copy(Arena *arena, const void *data, size_t size)

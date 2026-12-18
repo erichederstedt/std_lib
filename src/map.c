@@ -1,7 +1,5 @@
 #include "map.h"
 
-#include <stdlib.h>
-
 uint32_t map_hash_bytes(const void *data, size_t size)
 {
     const uint8_t *bytes = data;
@@ -41,14 +39,13 @@ static void move_slot(Map_Storage *dst, size_t to, const Map_Storage *src, size_
 Map_Storage map__grow(Arena *arena, Map_Storage old, uint32_t hash, size_t *index)
 {
     Map_Storage table = old;
-    table.cap = old.cap ? old.cap * 2 : 16;
-    if (table.cap < old.cap || table.cap > PTRDIFF_MAX / sizeof(*table.hashes) ||
-        table.cap > PTRDIFF_MAX / table.key_size || table.cap > PTRDIFF_MAX / table.value_size)
-        abort();
+    table.cap = old.cap ? arena__add(old.cap, old.cap) : 16;
+    size_t keys = arena__array_size(table.cap, table.key_size);
+    size_t values = arena__array_size(table.cap, table.value_size);
 
     table.hashes = ARENA_ARRAY(arena, uint32_t, table.cap);
-    table.keys = arena_alloc_raw(arena, table.cap * table.key_size);
-    table.values = arena_alloc_raw(arena, table.cap * table.value_size);
+    table.keys = arena_alloc_raw(arena, keys);
+    table.values = arena_alloc_raw(arena, values);
     for (size_t i = 0; i < old.cap; ++i)
     {
         if (old.hashes[i])

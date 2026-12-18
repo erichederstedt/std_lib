@@ -1,4 +1,5 @@
 #include "std_lib/arena.h"
+#include "std_lib/map.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -52,6 +53,12 @@ int main(int argc, char **argv)
         void *data = NULL;
         size_t cap = SIZE_MAX / 2 + 1;
         arena_grow(&arena, &data, &cap, cap + 1, 2);
+    }
+    else if (!strcmp(name, "map"))
+    {
+        Map_Storage table = {.key_size = SIZE_MAX, .value_size = 1};
+        size_t index;
+        map__grow(&arena, table, 1, &index);
     }
     return 0;
 }

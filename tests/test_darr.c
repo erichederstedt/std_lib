@@ -74,6 +74,7 @@ TEST_CASE(reserve_failure)
     int *data = a.data;
     size_t cap = a.cap;
     TEST_EXPECT(!darr_reserve(a, SIZE_MAX));
+    TEST_EXPECT(!darr_reserve(a, PTRDIFF_MAX / sizeof(int) + 1));
     TEST_EXPECT(a.data == data && a.cap == cap && a.length == 1);
     TEST_EXPECT_INT(darr_get(a, 0), 42);
     TEST_PASS();

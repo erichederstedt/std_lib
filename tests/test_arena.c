@@ -3,7 +3,7 @@
 
 TEST_CASE(overflow)
 {
-    const char *cases[] = {"alignment", "header", "block", "realloc", "array", "string", "grow", "double"};
+    const char *cases[] = {"alignment", "header", "block", "realloc", "array", "string", "grow", "double", "map"};
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
         const char *args[] = {"build/arena_child", cases[i]};

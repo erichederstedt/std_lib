@@ -37,6 +37,7 @@ static Error fs_error(DWORD code)
     case ERROR_INVALID_PARAMETER:
     case ERROR_INVALID_NAME:
     case ERROR_BAD_PATHNAME:
+    case ERROR_NOT_SAME_DEVICE:
     case ERROR_NO_UNICODE_TRANSLATION: return ERR_INVALID_ARGUMENT;
     case ERROR_FILE_NOT_FOUND:
     case ERROR_PATH_NOT_FOUND:
@@ -96,7 +97,15 @@ static uint64_t file_size(const BY_HANDLE_FILE_INFORMATION *info)
     return ((uint64_t)info->nFileSizeHigh << 32) | info->nFileSizeLow;
 }
 
-static Error open_file(const char *path, int writing, HANDLE *file, size_t *size)
+typedef enum Open_Mode
+{
+    OPEN_READ,
+    OPEN_TRUNCATE, // create or overwrite
+    OPEN_APPEND,   // create or append
+    OPEN_NEW,      // create, failing if the file exists
+} Open_Mode;
+
+static Error open_file(const char *path, Open_Mode mode, HANDLE *file, size_t *size)
 {
     Arena tmp = {0};
     WCHAR *name = wide(&tmp, path);
@@ -105,8 +114,9 @@ static Error open_file(const char *path, int writing, HANDLE *file, size_t *size
         arena_free(&tmp);
         return ERR_INVALID_ARGUMENT;
     }
-    *file = CreateFileW(name, writing ? GENERIC_WRITE : GENERIC_READ, SHARE_ALL, NULL,
-                        writing ? CREATE_ALWAYS : OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+    static const DWORD access[] = {GENERIC_READ, GENERIC_WRITE, FILE_APPEND_DATA, GENERIC_WRITE};
+    static const DWORD disposition[] = {OPEN_EXISTING, CREATE_ALWAYS, OPEN_ALWAYS, CREATE_NEW};
+    *file = CreateFileW(name, access[mode], SHARE_ALL, NULL, disposition[mode], FILE_ATTRIBUTE_NORMAL, NULL);
     Error err = ERR_OK;
     if (*file == INVALID_HANDLE_VALUE)
     {
@@ -115,7 +125,7 @@ static Error open_file(const char *path, int writing, HANDLE *file, size_t *size
         if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))
             err = ERR_IS_DIR;
     }
-    else if (!writing)
+    else if (mode == OPEN_READ)
     {
         BY_HANDLE_FILE_INFORMATION info;
         if (!GetFileInformationByHandle(*file, &info))
@@ -180,7 +190,7 @@ Error fs_read_file(Arena *arena, const char *path, uint8_t **data, size_t *size)
     *size = 0;
     HANDLE file;
     size_t length;
-    Error err = open_file(path, 0, &file, &length);
+    Error err = open_file(path, OPEN_READ, &file, &length);
     if (err != ERR_OK)
         return err;
 
@@ -204,7 +214,7 @@ Error fs_map_file(const char *path, const uint8_t **data, size_t *size)
     *size = 0;
     HANDLE file;
     size_t length;
-    Error err = open_file(path, 0, &file, &length);
+    Error err = open_file(path, OPEN_READ, &file, &length);
     if (err != ERR_OK)
         return err;
     if (length)
@@ -232,33 +242,162 @@ void fs_unmap_file(const uint8_t *data, size_t size)
         UnmapViewOfFile(data);
 }
 
-Error fs_write_file(const char *path, const void *data, size_t size)
+static Error write_all(HANDLE file, const void *data, size_t size)
 {
-    if (!path || (!data && size))
-        return ERR_INVALID_ARGUMENT;
-    HANDLE file;
-    Error err = open_file(path, 1, &file, NULL);
-    if (err != ERR_OK)
-        return err;
     const uint8_t *p = data;
     while (size)
     {
         DWORD n;
         if (!WriteFile(file, p, chunk_size(size), &n, NULL))
-        {
-            err = fs_error(GetLastError());
-            break;
-        }
+            return fs_error(GetLastError());
         if (!n)
-        {
-            err = ERR_IO;
-            break;
-        }
+            return ERR_IO;
         p += n;
         size -= n;
     }
+    return ERR_OK;
+}
+
+static Error write_to(const char *path, Open_Mode mode, const void *data, size_t size)
+{
+    if (!path || (!data && size))
+        return ERR_INVALID_ARGUMENT;
+    HANDLE file;
+    Error err = open_file(path, mode, &file, NULL);
+    if (err != ERR_OK)
+        return err;
+    err = write_all(file, data, size);
     if (!CloseHandle(file) && err == ERR_OK)
         err = fs_error(GetLastError());
+    return err;
+}
+
+Error fs_write_file(const char *path, const void *data, size_t size)
+{
+    return write_to(path, OPEN_TRUNCATE, data, size);
+}
+
+Error fs_append_file(const char *path, const void *data, size_t size)
+{
+    return write_to(path, OPEN_APPEND, data, size);
+}
+
+// The attributes of the entry itself, without following links.
+static DWORD own_attributes(const WCHAR *name)
+{
+    return name ? GetFileAttributesW(name) : INVALID_FILE_ATTRIBUTES;
+}
+
+static int is_real_dir(DWORD attrs)
+{
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) &&
+           !(attrs & FILE_ATTRIBUTE_REPARSE_POINT);
+}
+
+// True if both names exist and refer to the same file, whatever path leads there.
+static int same_file(const WCHAR *a, const WCHAR *b)
+{
+    BY_HANDLE_FILE_INFORMATION info[2];
+    const WCHAR *names[2] = {a, b};
+    for (int i = 0; i < 2; ++i)
+    {
+        HANDLE file = CreateFileW(names[i], 0, SHARE_ALL, NULL, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, NULL);
+        if (file == INVALID_HANDLE_VALUE)
+            return 0;
+        BOOL ok = GetFileInformationByHandle(file, &info[i]);
+        CloseHandle(file);
+        if (!ok)
+            return 0;
+    }
+    return info[0].dwVolumeSerialNumber == info[1].dwVolumeSerialNumber &&
+           info[0].nFileIndexHigh == info[1].nFileIndexHigh && info[0].nFileIndexLow == info[1].nFileIndexLow;
+}
+
+Error fs_write_file_atomic(const char *path, const void *data, size_t size)
+{
+    if (!path || (!data && size))
+        return ERR_INVALID_ARGUMENT;
+    Arena tmp = {0};
+    WCHAR *target = wide(&tmp, path);
+    if (!target)
+    {
+        arena_free(&tmp);
+        return ERR_INVALID_ARGUMENT;
+    }
+    DWORD attrs = own_attributes(target);
+    if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))
+    {
+        arena_free(&tmp);
+        return ERR_IS_DIR;
+    }
+
+    // A fresh name next to the file, so the rename stays on one volume.
+    char *name = NULL;
+    HANDLE file = INVALID_HANDLE_VALUE;
+    Error err = ERR_ALREADY_EXISTS;
+    DWORD seed = GetTickCount();
+    for (DWORD attempt = 0; attempt < 100 && err == ERR_ALREADY_EXISTS; ++attempt)
+    {
+        name = arena_printf(&tmp, "%s.tmp-%lu-%lx", path, GetCurrentProcessId(), seed ^ (attempt * 2654435761u));
+        err = open_file(name, OPEN_NEW, &file, NULL);
+    }
+    if (err != ERR_OK)
+    {
+        arena_free(&tmp);
+        return err;
+    }
+
+    err = write_all(file, data, size);
+    if (err == ERR_OK && !FlushFileBuffers(file))
+        err = fs_error(GetLastError());
+    if (!CloseHandle(file) && err == ERR_OK)
+        err = fs_error(GetLastError());
+    WCHAR *temporary = wide(&tmp, name);
+    if (err == ERR_OK && !MoveFileExW(temporary, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+        err = fs_error(GetLastError());
+    if (err != ERR_OK)
+        DeleteFileW(temporary);
+    arena_free(&tmp);
+    return err;
+}
+
+Error fs_copy_file(const char *from, const char *to)
+{
+    if (!from || !to)
+        return ERR_INVALID_ARGUMENT;
+    Arena tmp = {0};
+    WCHAR *source = wide(&tmp, from), *target = wide(&tmp, to);
+    Error err = ERR_OK;
+    if (!source || !target)
+        err = ERR_INVALID_ARGUMENT;
+    else if (own_attributes(source) == INVALID_FILE_ATTRIBUTES)
+        err = fs_error(GetLastError());
+    else if (fs_is_dir(from) || fs_is_dir(to))
+        err = ERR_IS_DIR;
+    else if (same_file(source, target))
+        err = ERR_INVALID_ARGUMENT;
+    else if (!CopyFileW(source, target, FALSE))
+        err = fs_error(GetLastError());
+    arena_free(&tmp);
+    return err;
+}
+
+Error fs_move(const char *from, const char *to)
+{
+    if (!from || !to)
+        return ERR_INVALID_ARGUMENT;
+    Arena tmp = {0};
+    WCHAR *source = wide(&tmp, from), *target = wide(&tmp, to);
+    Error err = ERR_OK;
+    if (!source || !target)
+        err = ERR_INVALID_ARGUMENT;
+    else if (own_attributes(source) == INVALID_FILE_ATTRIBUTES)
+        err = fs_error(GetLastError());
+    else if (is_real_dir(own_attributes(target)) && !same_file(source, target))
+        err = ERR_ALREADY_EXISTS;
+    else if (!MoveFileExW(source, target, MOVEFILE_REPLACE_EXISTING))
+        err = fs_error(GetLastError());
+    arena_free(&tmp);
     return err;
 }
 

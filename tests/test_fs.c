@@ -25,6 +25,9 @@ static int make_link(const char *root, const char *target, const char *link)
     return fs_run(TEST_ARENA, args, 7, root, &status, &output) == ERR_OK && status == 0;
 }
 #else
+#include <signal.h>
+#include <sys/resource.h>
+#include <sys/stat.h>
 #include <unistd.h>
 
 static char *temp_dir(void)
@@ -312,4 +315,194 @@ TEST_CASE(environment)
     TEST_PASS();
 }
 
-TEST_SUITE(paths, file_io, entries, many_children, symlinks, run, run_errors, environment)
+// The file's contents, or "<missing>" when it cannot be read.
+static String_View contents(const char *path)
+{
+    uint8_t *data;
+    size_t size;
+    if (fs_read_file(TEST_ARENA, path, &data, &size) != ERR_OK)
+        return SV("<missing>");
+    return string_view((const char *)data, size);
+}
+
+static size_t child_count(const char *dir)
+{
+    Fs_Entry entry;
+    return fs_read_entry(TEST_ARENA, dir, &entry) == ERR_OK ? entry.child_count : (size_t)-1;
+}
+
+TEST_CASE(append)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *file = fs_join(TEST_ARENA, dir, "log.txt");
+    TEST_EXPECT_INT(fs_append_file(file, NULL, 0), ERR_OK);
+    TEST_EXPECT(fs_is_file(file));
+    TEST_EXPECT_STR(contents(file), "");
+    TEST_EXPECT_INT(fs_append_file(file, "ab", 2), ERR_OK);
+    TEST_EXPECT_INT(fs_append_file(file, "c\0d", 3), ERR_OK);
+    TEST_EXPECT_SV(contents(file), SV("abc\0d"));
+    TEST_EXPECT_INT(fs_append_file(file, NULL, 1), ERR_INVALID_ARGUMENT);
+    TEST_EXPECT_INT(fs_append_file(dir, "x", 1), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_append_file(fs_join(TEST_ARENA, dir, "missing/log.txt"), "x", 1), ERR_NOT_FOUND);
+    TEST_EXPECT_SV(contents(file), SV("abc\0d"));
+
+    // Appending after an overwrite starts from the new contents.
+    TEST_ASSERT(fs_write_file(file, "new", 3) == ERR_OK);
+    TEST_EXPECT_INT(fs_append_file(file, "er", 2), ERR_OK);
+    TEST_EXPECT_STR(contents(file), "newer");
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(copy)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *source = fs_join(TEST_ARENA, dir, "source");
+    char *target = fs_join(TEST_ARENA, dir, "tärget");
+    char *sub = fs_join(TEST_ARENA, dir, "sub");
+    TEST_ASSERT(fs_make_dir_all(sub) == ERR_OK);
+    TEST_EXPECT_INT(fs_copy_file(source, target), ERR_NOT_FOUND);
+    TEST_EXPECT(!fs_exists(target));
+
+    TEST_ASSERT(fs_write_file(source, "hello", 5) == ERR_OK);
+    TEST_EXPECT_INT(fs_copy_file(source, target), ERR_OK);
+    TEST_EXPECT_STR(contents(target), "hello");
+
+    // Overwriting truncates a longer file, and the source is untouched.
+    TEST_ASSERT(fs_write_file(source, "bye", 3) == ERR_OK);
+    TEST_EXPECT_INT(fs_copy_file(source, target), ERR_OK);
+    TEST_EXPECT_STR(contents(target), "bye");
+    TEST_EXPECT_STR(contents(source), "bye");
+
+    // A file is never copied onto itself, which would empty it.
+    TEST_EXPECT_INT(fs_copy_file(source, source), ERR_INVALID_ARGUMENT);
+    TEST_EXPECT_STR(contents(source), "bye");
+    TEST_EXPECT_INT(fs_copy_file(source, arena_printf(TEST_ARENA, "%s/../source", sub)), ERR_INVALID_ARGUMENT);
+    TEST_EXPECT_STR(contents(source), "bye");
+
+    TEST_EXPECT_INT(fs_copy_file(sub, target), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_copy_file(source, sub), ERR_IS_DIR);
+    TEST_EXPECT_INT(fs_copy_file(source, fs_join(TEST_ARENA, dir, "missing/file")), ERR_NOT_FOUND);
+    TEST_EXPECT_STR(contents(target), "bye");
+
+    // Empty and multi-chunk files.
+    TEST_ASSERT(fs_write_file(source, NULL, 0) == ERR_OK);
+    TEST_EXPECT_INT(fs_copy_file(source, target), ERR_OK);
+    TEST_EXPECT_STR(contents(target), "");
+    size_t size = 300000;
+    uint8_t *big = arena_alloc_raw(TEST_ARENA, size);
+    for (size_t i = 0; i < size; ++i)
+        big[i] = (uint8_t)(i * 7 + i / 251);
+    TEST_ASSERT(fs_write_file(source, big, size) == ERR_OK);
+    TEST_EXPECT_INT(fs_copy_file(source, target), ERR_OK);
+    String_View copied = contents(target);
+    TEST_EXPECT(copied.length == size && memcmp(copied.buffer, big, size) == 0);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(move)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *a = fs_join(TEST_ARENA, dir, "a");
+    char *b = fs_join(TEST_ARENA, dir, "b");
+    char *c = fs_join(TEST_ARENA, dir, "c");
+    TEST_EXPECT_INT(fs_move(a, b), ERR_NOT_FOUND);
+    TEST_ASSERT(fs_write_file(a, "first", 5) == ERR_OK);
+    TEST_EXPECT_INT(fs_move(a, b), ERR_OK);
+    TEST_EXPECT(!fs_exists(a));
+    TEST_EXPECT_STR(contents(b), "first");
+
+    // An existing file is replaced.
+    TEST_ASSERT(fs_write_file(c, "second", 6) == ERR_OK);
+    TEST_EXPECT_INT(fs_move(c, b), ERR_OK);
+    TEST_EXPECT(!fs_exists(c));
+    TEST_EXPECT_STR(contents(b), "second");
+    TEST_EXPECT_INT(fs_move(b, b), ERR_OK);
+    TEST_EXPECT_STR(contents(b), "second");
+
+    // Directories move with their contents, but never replace or enter another directory.
+    char *tree = fs_join(TEST_ARENA, dir, "tree");
+    char *moved = fs_join(TEST_ARENA, dir, "moved");
+    TEST_ASSERT(fs_make_dir_all(fs_join(TEST_ARENA, tree, "inner")) == ERR_OK);
+    TEST_ASSERT(fs_write_file(fs_join(TEST_ARENA, tree, "inner/leaf"), "leaf", 4) == ERR_OK);
+    TEST_EXPECT_INT(fs_move(tree, moved), ERR_OK);
+    TEST_EXPECT(!fs_exists(tree));
+    TEST_EXPECT_STR(contents(fs_join(TEST_ARENA, moved, "inner/leaf")), "leaf");
+    char *other = fs_join(TEST_ARENA, dir, "other");
+    TEST_ASSERT(fs_make_dir_all(other) == ERR_OK);
+    TEST_EXPECT_INT(fs_move(moved, other), ERR_ALREADY_EXISTS);
+    TEST_EXPECT_INT(fs_move(b, other), ERR_ALREADY_EXISTS);
+    TEST_EXPECT(fs_is_dir(moved) && fs_is_dir(other) && child_count(other) == 0);
+    TEST_EXPECT_STR(contents(b), "second");
+    TEST_EXPECT_INT(fs_move(b, fs_join(TEST_ARENA, dir, "missing/b")), ERR_NOT_FOUND);
+    TEST_EXPECT_STR(contents(b), "second");
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_CASE(atomic_write)
+{
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *file = fs_join(TEST_ARENA, dir, "settings.ini");
+    TEST_EXPECT_INT(fs_write_file_atomic(file, "first", 5), ERR_OK);
+    TEST_EXPECT_STR(contents(file), "first");
+    TEST_EXPECT_INT(fs_write_file_atomic(file, "a much longer second", 20), ERR_OK);
+    TEST_EXPECT_STR(contents(file), "a much longer second");
+    TEST_EXPECT_INT(fs_write_file_atomic(file, "3rd", 3), ERR_OK);
+    TEST_EXPECT_STR(contents(file), "3rd");
+    TEST_EXPECT_INT(fs_write_file_atomic(file, NULL, 0), ERR_OK);
+    TEST_EXPECT_STR(contents(file), "");
+    TEST_ASSERT(fs_write_file_atomic(file, "kept", 4) == ERR_OK);
+    TEST_EXPECT_UINT(child_count(dir), 1); // no temporary files left behind
+
+    // Failures leave the original alone and remove the temporary file.
+    TEST_EXPECT_INT(fs_write_file_atomic(file, NULL, 1), ERR_INVALID_ARGUMENT);
+    TEST_EXPECT_INT(fs_write_file_atomic(fs_join(TEST_ARENA, dir, "missing/file"), "x", 1), ERR_NOT_FOUND);
+    char *sub = fs_join(TEST_ARENA, dir, "sub");
+    TEST_ASSERT(fs_make_dir_all(sub) == ERR_OK);
+    TEST_EXPECT_INT(fs_write_file_atomic(sub, "x", 1), ERR_IS_DIR);
+    TEST_EXPECT(fs_is_dir(sub) && child_count(sub) == 0);
+    TEST_EXPECT_STR(contents(file), "kept");
+    TEST_EXPECT_UINT(child_count(dir), 2);
+
+#ifdef _WIN32
+    // The rename fails while another handle forbids deleting the file.
+    HANDLE open_file = CreateFileA(file, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
+                                   FILE_ATTRIBUTE_NORMAL, NULL);
+    TEST_ASSERT(open_file != INVALID_HANDLE_VALUE);
+    Error result = fs_write_file_atomic(file, "replacement", 11);
+    CloseHandle(open_file);
+    TEST_EXPECTF(result != ERR_OK, "replaced a file open without delete sharing");
+#else
+    // Writing fails partway once the file size limit is reached.
+    struct rlimit old_limit, limit;
+    TEST_ASSERT(getrlimit(RLIMIT_FSIZE, &old_limit) == 0);
+    limit = old_limit;
+    limit.rlim_cur = 4096;
+    void (*old_handler)(int) = signal(SIGXFSZ, SIG_IGN);
+    TEST_ASSERT(setrlimit(RLIMIT_FSIZE, &limit) == 0);
+    size_t size = 100000;
+    Error result = fs_write_file_atomic(file, arena_alloc(TEST_ARENA, size), size);
+    setrlimit(RLIMIT_FSIZE, &old_limit);
+    signal(SIGXFSZ, old_handler);
+    TEST_EXPECT_INT(result, ERR_FILE_TOO_LARGE);
+
+    // The file keeps its permission bits.
+    TEST_ASSERT(chmod(file, 0640) == 0);
+    TEST_ASSERT(fs_write_file_atomic(file, "kept", 4) == ERR_OK);
+    struct stat st;
+    TEST_EXPECT(stat(file, &st) == 0 && (st.st_mode & 0777) == 0640);
+#endif
+    TEST_EXPECT_STR(contents(file), "kept");
+    TEST_EXPECT_UINT(child_count(dir), 2);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
+TEST_SUITE(paths, file_io, entries, many_children, symlinks, run, run_errors, environment, append, copy, move,
+           atomic_write)

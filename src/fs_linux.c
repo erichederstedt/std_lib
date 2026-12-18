@@ -17,6 +17,7 @@
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 
 const char fs__separator = '/';
@@ -32,6 +33,7 @@ static Error fs_error(int code)
     {
     case EINVAL:
     case ELOOP:
+    case EXDEV:
     case E2BIG: return ERR_INVALID_ARGUMENT;
     case ENOENT: return ERR_NOT_FOUND;
     case EEXIST: return ERR_ALREADY_EXISTS;
@@ -177,32 +179,159 @@ void fs_unmap_file(const uint8_t *data, size_t size)
         munmap((void *)data, size);
 }
 
-Error fs_write_file(const char *path, const void *data, size_t size)
+static Error write_all(int fd, const void *data, size_t size)
 {
-    if (!path || (!data && size))
-        return ERR_INVALID_ARGUMENT;
-    int fd = open(path, O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0666);
-    if (fd < 0)
-        return fs_error(errno);
-
     const uint8_t *p = data;
-    Error err = ERR_OK;
     while (size)
     {
         ssize_t n = write(fd, p, size);
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
-        {
-            err = n == 0 ? ERR_IO : fs_error(errno);
-            break;
-        }
+            return n == 0 ? ERR_IO : fs_error(errno);
         p += n;
         size -= (size_t)n;
     }
+    return ERR_OK;
+}
+
+static Error write_to(const char *path, int flags, const void *data, size_t size)
+{
+    if (!path || (!data && size))
+        return ERR_INVALID_ARGUMENT;
+    int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | flags, 0666);
+    if (fd < 0)
+        return fs_error(errno);
+    Error err = write_all(fd, data, size);
     if (close(fd) < 0 && err == ERR_OK)
         err = fs_error(errno);
     return err;
+}
+
+Error fs_write_file(const char *path, const void *data, size_t size)
+{
+    return write_to(path, O_TRUNC, data, size);
+}
+
+Error fs_append_file(const char *path, const void *data, size_t size)
+{
+    return write_to(path, O_APPEND, data, size);
+}
+
+// Flush a rename to disk. Failure only weakens durability, so it is ignored.
+static void sync_parent(const char *path)
+{
+    String_View dir = fs_dir(string_view_s(path));
+    Arena tmp = {0};
+    int fd = open(dir.length ? arena_strndup(&tmp, dir.buffer, dir.length) : ".", O_RDONLY | O_DIRECTORY | O_CLOEXEC);
+    if (fd >= 0)
+    {
+        fsync(fd);
+        close(fd);
+    }
+    arena_free(&tmp);
+}
+
+Error fs_write_file_atomic(const char *path, const void *data, size_t size)
+{
+    if (!path || (!data && size))
+        return ERR_INVALID_ARGUMENT;
+    struct stat st;
+    int exists = stat(path, &st) == 0;
+    if (exists && S_ISDIR(st.st_mode))
+        return ERR_IS_DIR;
+
+    // A fresh name next to the file, so the rename stays on one file system.
+    Arena tmp = {0};
+    struct timespec now;
+    clock_gettime(CLOCK_MONOTONIC, &now);
+    char *name = NULL;
+    int fd = -1;
+    for (unsigned attempt = 0; attempt < 100 && fd < 0; ++attempt)
+    {
+        name = arena_printf(&tmp, "%s.tmp-%ld-%lx", path, (long)getpid(),
+                            (unsigned long)now.tv_nsec ^ (attempt * 2654435761u));
+        fd = open(name, O_WRONLY | O_CREAT | O_EXCL | O_CLOEXEC, 0666);
+        if (fd < 0 && errno != EEXIST)
+            break;
+    }
+    if (fd < 0)
+    {
+        Error err = fs_error(errno);
+        arena_free(&tmp);
+        return err;
+    }
+
+    Error err = ERR_OK;
+    if (exists && fchmod(fd, st.st_mode & 07777) < 0)
+        err = fs_error(errno);
+    if (err == ERR_OK)
+        err = write_all(fd, data, size);
+    if (err == ERR_OK && fsync(fd) < 0)
+        err = fs_error(errno);
+    if (close(fd) < 0 && err == ERR_OK)
+        err = fs_error(errno);
+    if (err == ERR_OK && rename(name, path) < 0)
+        err = fs_error(errno);
+    if (err == ERR_OK)
+        sync_parent(path);
+    else
+        unlink(name);
+    arena_free(&tmp);
+    return err;
+}
+
+Error fs_copy_file(const char *from, const char *to)
+{
+    if (!from || !to)
+        return ERR_INVALID_ARGUMENT;
+    size_t size;
+    int in = open_file(from, &size);
+    if (in < 0)
+        return fs_error(errno);
+    struct stat source, target;
+    Error err = ERR_OK;
+    int out = -1;
+    if (fstat(in, &source) < 0 || (out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC, source.st_mode & 0777)) < 0 ||
+        fstat(out, &target) < 0)
+        err = fs_error(errno);
+    // Check before truncating, since `to` may name the source through another path.
+    else if (source.st_dev == target.st_dev && source.st_ino == target.st_ino)
+        err = ERR_INVALID_ARGUMENT;
+    else if (ftruncate(out, 0) < 0)
+        err = fs_error(errno);
+
+    char buffer[64 * 1024];
+    while (err == ERR_OK)
+    {
+        ssize_t n = read(in, buffer, sizeof(buffer));
+        if (n < 0 && errno == EINTR)
+            continue;
+        if (n < 0)
+            err = fs_error(errno);
+        else if (n == 0)
+            break;
+        else
+            err = write_all(out, buffer, (size_t)n);
+    }
+    close(in);
+    if (out >= 0 && close(out) < 0 && err == ERR_OK)
+        err = fs_error(errno);
+    return err;
+}
+
+Error fs_move(const char *from, const char *to)
+{
+    if (!from || !to)
+        return ERR_INVALID_ARGUMENT;
+    struct stat source, target;
+    if (lstat(from, &source) < 0)
+        return fs_error(errno);
+    // rename would replace an empty directory, and Windows replaces none.
+    if (lstat(to, &target) == 0 && S_ISDIR(target.st_mode) &&
+        (source.st_dev != target.st_dev || source.st_ino != target.st_ino))
+        return ERR_ALREADY_EXISTS;
+    return rename(from, to) < 0 ? fs_error(errno) : ERR_OK;
 }
 
 int fs_exists(const char *path)

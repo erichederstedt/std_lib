@@ -112,7 +112,7 @@ Each header begins with a usage example. In brief:
 | `map.h` | `Map(K, V)`, a generic hash map in an arena, with optional hash and equality callbacks. |
 | `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |
-| `fs.h` | Whole-file reads and writes, memory mapping, directories, path helpers, running programs and environment variables. |
+| `fs.h` | Whole-file reads, writes, appends and atomic replacement, copying and moving, memory mapping, directories, path helpers, running programs and environment variables. |
 | `error.h` | `Error`, the result codes returned by `fs.h` and the `sv_parse_*` functions, and `error_string` to describe one. |
 | `test.h` | The test framework used by `tests/`. |
 
@@ -320,6 +320,10 @@ int main(void)
 
 Paths are UTF-8, and both systems accept `/`. Functions that can fail return an `Error`, with
 `ERR_NOT_FOUND` for a missing file, directory or program on either system.
+
+`fs_append_file` adds to a file. `fs_write_file_atomic` replaces one through a temporary file and a
+rename, so a failed or interrupted write leaves the old contents in place. `fs_copy_file` and
+`fs_move` overwrite an existing file at the destination but refuse to replace a directory.
 
 ## Ownership and lifetimes
 

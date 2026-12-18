@@ -24,6 +24,24 @@ Error fs_map_file(const char *path, const uint8_t **data, size_t *size);
 void fs_unmap_file(const uint8_t *data, size_t size);
 // Creates or overwrites the file with exactly `size` bytes. `data` may be NULL when size is 0.
 Error fs_write_file(const char *path, const void *data, size_t size);
+// Appends `size` bytes, creating the file if it is missing. `data` may be NULL when size is 0.
+Error fs_append_file(const char *path, const void *data, size_t size);
+/*
+Replaces the contents so that readers see the old file or the new one, never a mix: writes a
+temporary file in the same directory, flushes it to disk and renames it over `path`. On failure
+`path` is left as it was and the temporary file is removed. A link at `path` is replaced, not
+followed. On Linux the file keeps its permission bits. Windows cannot replace a read-only file
+or one that another handle holds open without delete sharing.
+*/
+Error fs_write_file_atomic(const char *path, const void *data, size_t size);
+// Copies a file's contents to `to`, creating it or overwriting an existing file. Copying a file
+// onto itself, under any name, gives ERR_INVALID_ARGUMENT. A failed copy may leave `to` partly
+// written.
+Error fs_copy_file(const char *from, const char *to);
+// Renames a file or directory, replacing an existing file at `to`. An existing directory at `to`
+// gives ERR_ALREADY_EXISTS rather than receiving `from`. Moving between file systems (volumes on
+// Windows) is not supported and gives ERR_INVALID_ARGUMENT.
+Error fs_move(const char *from, const char *to);
 
 // Predicates return 1 for a match and 0 otherwise, including when the path cannot be queried.
 int fs_exists(const char *path);

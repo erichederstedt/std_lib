@@ -10,23 +10,15 @@ static void aborted(int sig)
     _Exit(42);
 }
 
-// Runs one boundary case. Valid accesses exit with the element's value.
-int main(int argc, char **argv)
+// Runs one boundary case. Valid accesses return the element's value.
+static int run(const char *name, Arena *arena)
 {
-    if (argc != 2)
-        return 1;
-    signal(SIGABRT, aborted);
-#ifdef SIGABRT2
-    signal(SIGABRT2, aborted);
-#endif
-    Arena arena = {0};
     Arr(int, 2) a = {{1, 2}, 2};
-    DArr(int) d = darr(&arena);
-    DArr(int) unallocated = darr(&arena);
+    DArr(int) d = darr(arena);
+    DArr(int) unallocated = darr(arena);
     darr_push(d, 3);
     darr_push(d, 4);
 
-    const char *name = argv[1];
     if (!strcmp(name, "arr_get_last"))
         return arr_get(a, 1);
     if (!strcmp(name, "arr_get_end"))
@@ -64,4 +56,18 @@ int main(int argc, char **argv)
     if (!strcmp(name, "darr_pop_unallocated"))
         return darr_pop(unallocated);
     return 1;
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2)
+        return 1;
+    signal(SIGABRT, aborted);
+#ifdef SIGABRT2
+    signal(SIGABRT2, aborted);
+#endif
+    Arena arena = {0};
+    int result = run(argv[1], &arena);
+    arena_free(&arena); // leak checkers would change the exit status
+    return result;
 }

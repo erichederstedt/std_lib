@@ -64,7 +64,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 ### Strings
 
 - [x] Add `sv_concat` to [string_view.h](include/std_lib/string_view.h). Allocate the combined bytes once in the caller's arena, check the total length for overflow and append a NUL outside the view. Test empty inputs, slices and embedded NULs.
-- [ ] Add `sv_to_cstr`, `sv_split_once`, `sv_chop_left`, `sv_chop_right`, `sv_chop_by_delim`, `sv_trim_left` and `sv_trim_right`. Test missing delimiters, adjacent delimiters and empty tokens.
+- [x] Add `sv_to_cstr`, `sv_split_once`, `sv_chop_left`, `sv_chop_right`, `sv_chop_by_delim`, `sv_trim_left` and `sv_trim_right`. Test missing delimiters, adjacent delimiters and empty tokens.
 - [ ] Add checked conversions `sv_parse_int`, `sv_parse_i64`, `sv_parse_u64` and `sv_parse_double`. Distinguish invalid input from zero, define whitespace and trailing-input rules, and leave the output unchanged on failure.
 
 ### Arenas

@@ -143,10 +143,11 @@ keeps one block for reuse, and `arena_free` releases everything.
 
 int main(void)
 {
-    String_View line = SV("width = 640");
-    long long eq = sv_index_byte(line, '=');
-    String_View key = sv_trim_space(sv_slice(line, 0, (size_t)eq));
-    String_View value = sv_trim_space(sv_from(line, (size_t)eq + 1));
+    String_View line = SV("width = 640"), key, value;
+    if (!sv_split_once(line, SV("="), &key, &value))
+        return 1;
+    key = sv_trim_right(key);
+    value = sv_trim_left(value);
     printf(SV_FMT " is %lld\n", SV_ARG(key), string_view_to_long_long(value, 10));
     sv_fputs(value, stdout); // writes every byte, including embedded NULs
     putchar('\n');
@@ -161,7 +162,11 @@ int main(void)
 
 `SV_ARG` evaluates its argument twice, so pass it a variable. `sv_fputs` evaluates its view once.
 `string_view_to_double` is correctly rounded. `sv_concat` copies any number of views into one
-allocation from the arena.
+allocation from the arena, and `sv_to_cstr` copies one view into a writable C string.
+
+For tokenizing, `sv_chop_left`, `sv_chop_right` and `sv_chop_by_delim` remove a prefix, suffix or
+delimited token from a view and return it. `sv_split_once` splits around a delimiter and reports
+whether it was found, so a loop over it also yields a trailing empty field.
 
 ### Arrays
 

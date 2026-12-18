@@ -290,5 +290,146 @@ TEST_CASE(concat)
     TEST_PASS();
 }
 
-TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits, concat
-               DOUBLE_MATCHES_STRTOD)
+TEST_CASE(to_cstr)
+{
+    String_View hello = sv_slice(SV("hello world"), 0, 5);
+    char *copy = sv_to_cstr(TEST_ARENA, hello);
+    TEST_EXPECT(strcmp(copy, "hello") == 0 && copy != hello.buffer);
+    copy[0] = 'j';
+    TEST_EXPECT_STR(hello, "hello");
+
+    char *empty = sv_to_cstr(TEST_ARENA, SV_NULL);
+    TEST_EXPECT(empty && empty[0] == '\0');
+    char *bytes = sv_to_cstr(TEST_ARENA, SV("a\0b"));
+    TEST_EXPECT(memcmp(bytes, "a\0b", 4) == 0);
+    TEST_PASS();
+}
+
+TEST_CASE(trim_sides)
+{
+    String_View v = SV(" \t\r\na b\n \r\t");
+    TEST_EXPECT_STR(sv_trim_left(v), "a b\n \r\t");
+    TEST_EXPECT_STR(sv_trim_right(v), " \t\r\na b");
+    TEST_EXPECT(sv_trim_right(v).buffer == v.buffer);
+    TEST_EXPECT_STR(sv_trim_right(sv_trim_left(v)), "a b");
+
+    // Only the four whitespace bytes of sv_trim_space are removed.
+    TEST_EXPECT_SV(sv_trim_left(SV("\v\f\0x")), SV("\v\f\0x"));
+    TEST_EXPECT_SV(sv_trim_right(SV("x\0 ")), SV("x\0"));
+
+    String_View blank = SV(" \n\t ");
+    TEST_EXPECT(sv_trim_left(blank).length == 0 && sv_trim_right(blank).length == 0);
+    TEST_EXPECT(sv_trim_right(blank).buffer == blank.buffer);
+    TEST_EXPECT(sv_trim_left(SV_NULL).length == 0 && sv_trim_right(SV_NULL).length == 0);
+    TEST_EXPECT_STR(sv_trim_left(SV("x")), "x");
+    TEST_PASS();
+}
+
+TEST_CASE(chop)
+{
+    String_View text = SV("abcdef");
+    String_View v = text;
+    TEST_EXPECT_STR(sv_chop_left(&v, 2), "ab");
+    TEST_EXPECT_STR(v, "cdef");
+    TEST_EXPECT_STR(sv_chop_right(&v, 1), "f");
+    TEST_EXPECT(sv_eq_c(v, "cde") && v.buffer == text.buffer + 2);
+    TEST_EXPECT_STR(sv_chop_left(&v, 0), "");
+    TEST_EXPECT_STR(sv_chop_right(&v, 0), "");
+    TEST_EXPECT_STR(v, "cde");
+
+    // Asking for more than there is takes everything.
+    TEST_EXPECT_STR(sv_chop_right(&v, 10), "cde");
+    TEST_EXPECT(v.length == 0);
+    v = text;
+    TEST_EXPECT_STR(sv_chop_left(&v, 10), "abcdef");
+    TEST_EXPECT(v.length == 0);
+    TEST_EXPECT(sv_chop_left(&v, 1).length == 0 && sv_chop_right(&v, 1).length == 0 && v.length == 0);
+
+    v = SV_NULL;
+    TEST_EXPECT(sv_chop_left(&v, 3).length == 0 && sv_chop_right(&v, 3).length == 0 && v.length == 0);
+    TEST_PASS();
+}
+
+TEST_CASE(chop_by_delim)
+{
+    // Leading, adjacent and trailing delimiters give empty tokens. Once the rest is empty a
+    // `while (rest.length)` loop stops, so a trailing delimiter gives no final empty token.
+    String_View rest = SV(",a,,b,");
+    const char *want[] = {"", "a", "", "b"};
+    size_t n = 0;
+    while (rest.length)
+    {
+        String_View token = sv_chop_by_delim(&rest, ',');
+        TEST_ASSERT(n < 4);
+        TEST_EXPECTF(sv_eq_c(token, want[n]), "token %zu", n);
+        ++n;
+    }
+    TEST_EXPECT_UINT(n, 4);
+
+    // A missing delimiter takes everything.
+    rest = SV("abc");
+    TEST_EXPECT_STR(sv_chop_by_delim(&rest, ','), "abc");
+    TEST_EXPECT(rest.length == 0);
+    TEST_EXPECT(sv_chop_by_delim(&rest, ',').length == 0 && rest.length == 0);
+    rest = SV_NULL;
+    TEST_EXPECT(sv_chop_by_delim(&rest, ',').length == 0 && rest.length == 0);
+
+    // Any byte works as a delimiter, NUL included.
+    rest = SV("a\0b");
+    TEST_EXPECT_STR(sv_chop_by_delim(&rest, '\0'), "a");
+    TEST_EXPECT_STR(rest, "b");
+    rest = SV("x,");
+    TEST_EXPECT_STR(sv_chop_by_delim(&rest, ','), "x");
+    TEST_EXPECT(rest.length == 0);
+    TEST_PASS();
+}
+
+TEST_CASE(split_once)
+{
+    String_View before = SV("unchanged"), after = SV("unchanged");
+    TEST_EXPECT(sv_split_once(SV("key=value=x"), SV("="), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "key") && sv_eq_c(after, "value=x"));
+    TEST_EXPECT(sv_split_once(SV("a::::b"), SV("::"), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "a") && sv_eq_c(after, "::b"));
+
+    // A delimiter at either end gives an empty side, and a missing one gives the whole view.
+    TEST_EXPECT(sv_split_once(SV("key="), SV("="), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "key") && after.length == 0);
+    TEST_EXPECT(sv_split_once(SV("=value"), SV("="), &before, &after));
+    TEST_EXPECT(before.length == 0 && sv_eq_c(after, "value"));
+    TEST_EXPECT(!sv_split_once(SV("novalue"), SV("="), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "novalue") && after.length == 0);
+    TEST_EXPECT(!sv_split_once(SV_NULL, SV("="), &before, &after));
+    TEST_EXPECT(before.length == 0 && after.length == 0);
+    TEST_EXPECT(!sv_split_once(SV("ab"), SV("abc"), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "ab") && after.length == 0);
+
+    // An empty delimiter matches at the start.
+    TEST_EXPECT(sv_split_once(SV("ab"), SV(""), &before, &after));
+    TEST_EXPECT(before.length == 0 && sv_eq_c(after, "ab"));
+    TEST_EXPECT(sv_split_once(SV("a\0b"), SV("\0"), &before, &after));
+    TEST_EXPECT(sv_eq_c(before, "a") && sv_eq_c(after, "b"));
+
+    // Either output may be NULL, and the input may be one of the outputs.
+    TEST_EXPECT(sv_split_once(SV("k=v"), SV("="), NULL, &after) && sv_eq_c(after, "v"));
+    TEST_EXPECT(sv_split_once(SV("k=v"), SV("="), &before, NULL) && sv_eq_c(before, "k"));
+
+    // The found flag keeps a trailing empty field.
+    String_View rest = SV("a,,b,");
+    const char *want[] = {"a", "", "b", ""};
+    size_t n = 0;
+    bool found;
+    do
+    {
+        String_View field;
+        found = sv_split_once(rest, SV(","), &field, &rest);
+        TEST_ASSERT(n < 4);
+        TEST_EXPECTF(sv_eq_c(field, want[n]), "field %zu", n);
+        ++n;
+    } while (found);
+    TEST_EXPECT_UINT(n, 4);
+    TEST_PASS();
+}
+
+TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits, concat,
+           to_cstr, trim_sides, chop, chop_by_delim, split_once DOUBLE_MATCHES_STRTOD)

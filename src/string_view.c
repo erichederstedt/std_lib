@@ -653,14 +653,71 @@ static int sv_is_space(char c)
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
+String_View sv_trim_left(String_View sv)
+{
+    size_t start = 0;
+    while (start < sv.length && sv_is_space(sv.buffer[start]))
+        start++;
+    return sv_from(sv, start);
+}
+
+String_View sv_trim_right(String_View sv)
+{
+    size_t end = sv.length;
+    while (end > 0 && sv_is_space(sv.buffer[end - 1]))
+        end--;
+    return sv_slice(sv, 0, end);
+}
+
 String_View sv_trim_space(String_View sv)
 {
-    size_t start = 0, end = sv.length;
-    while (start < end && sv_is_space(sv.buffer[start]))
-        start++;
-    while (end > start && sv_is_space(sv.buffer[end - 1]))
-        end--;
-    return sv_slice(sv, start, end);
+    return sv_trim_right(sv_trim_left(sv));
+}
+
+char *sv_to_cstr(Arena *arena, String_View sv)
+{
+    return arena_strndup(arena, sv.buffer, sv.length);
+}
+
+String_View sv_chop_left(String_View *sv, size_t n)
+{
+    String_View head = sv_slice(*sv, 0, n);
+    *sv = sv_from(*sv, n);
+    return head;
+}
+
+String_View sv_chop_right(String_View *sv, size_t n)
+{
+    size_t keep = n < sv->length ? sv->length - n : 0;
+    String_View tail = sv_from(*sv, keep);
+    *sv = sv_slice(*sv, 0, keep);
+    return tail;
+}
+
+String_View sv_chop_by_delim(String_View *sv, char delim)
+{
+    long long i = sv_index_byte(*sv, delim);
+    if (i < 0)
+        return sv_chop_left(sv, sv->length);
+    String_View token = sv_chop_left(sv, (size_t)i);
+    *sv = sv_from(*sv, 1);
+    return token;
+}
+
+int sv_split_once(String_View sv, String_View delim, String_View *before, String_View *after)
+{
+    long long i = sv_index(sv, delim);
+    String_View head = sv, tail = sv_from(sv, sv.length);
+    if (i >= 0)
+    {
+        head = sv_slice(sv, 0, (size_t)i);
+        tail = sv_from(sv, (size_t)i + delim.length);
+    }
+    if (before)
+        *before = head;
+    if (after)
+        *after = tail;
+    return i >= 0;
 }
 
 int sv_compare(String_View a, String_View b)

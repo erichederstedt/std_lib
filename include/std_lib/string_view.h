@@ -66,7 +66,36 @@ long long sv_index_byte(String_View sv, char c); // -1 when absent
 long long sv_last_index_byte(String_View sv, char c);
 long long sv_index(String_View sv, String_View needle); // -1 when absent
 String_View sv_trim_space(String_View sv);              // ' ', '\t', '\r', '\n'
+String_View sv_trim_left(String_View sv);               // the same bytes, at the start only
+String_View sv_trim_right(String_View sv);              // the same bytes, at the end only
 int sv_compare(String_View a, String_View b);           // byte order, like strcmp
 char sv_lower_char(char c);
+
+// A NUL-terminated, writable copy of the bytes in ARENA. A view of NULL gives "".
+char *sv_to_cstr(Arena *arena, String_View sv);
+
+// Remove up to N bytes from the start or end of *SV and return them.
+String_View sv_chop_left(String_View *sv, size_t n);
+String_View sv_chop_right(String_View *sv, size_t n);
+
+// Remove and return the bytes before the first DELIM, dropping the delimiter. Without a
+// delimiter the whole view is taken. Adjacent delimiters give empty tokens. A loop that stops
+// when the rest is empty yields no token after a trailing delimiter: use sv_split_once for that.
+//
+//     while (rest.length) {
+//         String_View field = sv_chop_by_delim(&rest, ',');
+//     }
+String_View sv_chop_by_delim(String_View *sv, char delim);
+
+// Splits around the first DELIM. Returns true if found. Otherwise *BEFORE is the whole view and
+// *AFTER is empty. An empty DELIM matches at the start. Either output may be NULL or alias SV.
+// Looping until it returns false yields every field, including a trailing empty one.
+//
+//     bool more;
+//     do {
+//         String_View field;
+//         more = sv_split_once(rest, SV(","), &field, &rest);
+//     } while (more);
+int sv_split_once(String_View sv, String_View delim, String_View *before, String_View *after);
 
 #endif // STRING_VIEW_H

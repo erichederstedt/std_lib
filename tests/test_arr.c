@@ -345,5 +345,31 @@ TEST_CASE(membership)
     TEST_PASS();
 }
 
+#if TEST_STRUCTURAL_TYPING
+// Spells out its own Arr(int, 4), which structural typing makes the caller's type.
+static int push_squares(Arr(int, 4) *a, int count)
+{
+    int pushed = 0;
+    for (int i = 1; i <= count; ++i)
+        pushed += arr_push(*a, i * i);
+    return pushed;
+}
+
+#endif
+
+TEST_CASE(through_pointer)
+{
+#if !TEST_STRUCTURAL_TYPING
+    TEST_SKIP("needs structural typing");
+#else
+    Arr(int, 4) a = {{7}, 1};
+    TEST_EXPECT_INT(push_squares(&a, 5), 3);
+    TEST_EXPECT_UINT(a.length, 4);
+    TEST_EXPECT_INT(arr_get(a, 0), 7);
+    TEST_EXPECT_INT(arr_get(a, 3), 9);
+    TEST_PASS();
+#endif
+}
+
 TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first, boundaries, randomized,
-           first_last, insert, removal, append, reverse, sort, membership)
+           first_last, insert, removal, append, reverse, sort, membership, through_pointer)

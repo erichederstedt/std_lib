@@ -145,4 +145,29 @@ TEST_CASE(shared_storage)
     TEST_PASS();
 }
 
-TEST_SUITE(sources, subranges, empty, shared_storage)
+#if TEST_STRUCTURAL_TYPING
+// Moves the slice past its first element, which the caller sees.
+static int pop_front(Slice(int) *s)
+{
+    int first = s->data[0];
+    s->data++;
+    s->length--;
+    return first;
+}
+
+#endif
+
+TEST_CASE(through_pointer)
+{
+    NEEDS_STRUCTURAL_TYPING();
+#if TEST_STRUCTURAL_TYPING
+    Arr(int, 4) a = {{1, 2, 3}, 3};
+    __typeof__(slice_of(a)) s = slice_of(a); // the macro's own struct, not this file's Slice(int)
+    TEST_EXPECT_INT(pop_front(&s), 1);
+    TEST_EXPECT(s.data == a.data + 1 && s.length == 2);
+    TEST_EXPECT_INT(sum(s), 5);
+#endif
+    TEST_PASS();
+}
+
+TEST_SUITE(sources, subranges, empty, shared_storage, through_pointer)

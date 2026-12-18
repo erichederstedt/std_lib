@@ -489,5 +489,35 @@ TEST_CASE(remove_while_iterating)
     TEST_PASS();
 }
 
+#if TEST_STRUCTURAL_TYPING
+// Spells out its own Map(int, int), which structural typing makes the caller's type.
+static void count_digits(Map(int, int) *counts, const char *text)
+{
+    for (; *text; ++text)
+        map_set(counts, *text - '0', map_get_or(counts, *text - '0', 0) + 1);
+}
+
+static int lookup(const Map(int, int) *counts, int key)
+{
+    return map_get_or(counts, key, 0);
+}
+
+#endif
+
+TEST_CASE(through_pointer)
+{
+#if !TEST_STRUCTURAL_TYPING
+    TEST_SKIP("needs structural typing");
+#else
+    Map(int, int) m = map(TEST_ARENA);
+    count_digits(&m, "3141592653589793");
+    TEST_EXPECT_UINT(m.count, 9); // every digit but 0
+    TEST_EXPECT_INT(lookup(&m, 9), 3);
+    TEST_EXPECT_INT(lookup(&m, 5), 3);
+    TEST_EXPECT_INT(lookup(&m, 0), 0);
+    TEST_PASS();
+#endif
+}
+
 TEST_SUITE(basic, string_keys, collisions, mixed_probes, growth, evaluate_once, boundaries, randomized,
-           lookups, reserve, iteration, remove_while_iterating)
+           lookups, reserve, iteration, remove_while_iterating, through_pointer)

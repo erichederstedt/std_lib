@@ -387,5 +387,33 @@ TEST_CASE(clone)
     TEST_PASS();
 }
 
+#if TEST_STRUCTURAL_TYPING
+// Spells out its own DArr(int), which structural typing makes the caller's type.
+static bool push_range(DArr(int) *a, int count)
+{
+    for (int i = 0; i < count; ++i)
+        if (!darr_push(*a, i))
+            return false;
+    return true;
+}
+
+#endif
+
+TEST_CASE(through_pointer)
+{
+#if !TEST_STRUCTURAL_TYPING
+    TEST_SKIP("needs structural typing");
+#else
+    DArr(int) a = darr(TEST_ARENA);
+    TEST_ASSERT(darr_push(a, -1));
+    TEST_ASSERT(push_range(&a, 1000)); // grows, so the caller must see the new data and capacity
+    TEST_EXPECT(darr_capacity(a) >= 1001);
+    TEST_EXPECT_UINT(a.length, 1001);
+    TEST_EXPECT_INT(darr_get(a, 0), -1);
+    TEST_EXPECT_INT(darr_get(a, 1000), 999);
+    TEST_PASS();
+#endif
+}
+
 TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized, edit,
-           insert_from_self, append, reverse_sort_find, resize, clone)
+           insert_from_self, append, reverse_sort_find, resize, clone, through_pointer)

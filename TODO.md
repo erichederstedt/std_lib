@@ -27,7 +27,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ### Test runner and coverage
 
-- [ ] Reset the entire test arena between cases in [test.h](include/std_lib/test.h). Verify that a custom `block_size` in one case cannot affect the next.
+- [x] Reset the entire test arena between cases in [test.h](include/std_lib/test.h). Verify that a custom `block_size` in one case cannot affect the next.
 - [ ] Return a failing exit status and report unknown test names, including a mix of valid and misspelled names.
 - [ ] Add `tests/test_arena.c` for alignment, zeroing, in-place and moving reallocations, dedicated blocks, clear, reuse and overflow.
 - [x] Add `tests/test_string_view.c` for bounded input, empty views, embedded NULs, slicing, searching, comparison, trimming and numeric limits.

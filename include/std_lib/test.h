@@ -177,6 +177,7 @@ static int test__run(Test_Fn const *tests, size_t count, const char *names, int 
         test__state.failed = 0;
         int result = tests[i]();
         arena_free(&test__state.arena);
+        test__state.arena = (Arena){0}; // also forget settings such as block_size
         if (result == TEST_RESULT_SKIP && !test__state.failed)
         {
             skipped++;

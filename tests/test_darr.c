@@ -324,5 +324,68 @@ TEST_CASE(reverse_sort_find)
     TEST_PASS();
 }
 
+TEST_CASE(resize)
+{
+    DArr(int) a = darr(TEST_ARENA);
+    TEST_ASSERT(darr_resize(a, 4));
+    EXPECT_ELEMENTS(a, 0, 0, 0, 0);
+
+    // Elements exposed again after a pop are zeroed too.
+    darr_get(a, 1) = 7;
+    darr_get(a, 3) = 9;
+    TEST_EXPECT_INT(darr_pop(a), 9);
+    TEST_ASSERT(darr_resize(a, 6));
+    EXPECT_ELEMENTS(a, 0, 7, 0, 0, 0, 0);
+
+    // Shrinking keeps the storage.
+    size_t cap = a.cap;
+    int *data = a.data;
+    TEST_ASSERT(darr_resize(a, 2));
+    EXPECT_ELEMENTS(a, 0, 7);
+    TEST_EXPECT(a.cap == cap && a.data == data);
+    TEST_ASSERT(darr_resize(a, 0));
+    TEST_EXPECT(darr_empty(a));
+
+    // A failed resize changes nothing.
+    TEST_ASSERT(darr_resize(a, 3));
+    TEST_EXPECT(!darr_resize(a, SIZE_MAX));
+    TEST_EXPECT(a.length == 3 && a.cap == cap && a.data == data);
+    DArr(int) no_arena = {0};
+    TEST_EXPECT(!darr_resize(no_arena, 1));
+    TEST_EXPECT(darr_resize(no_arena, 0) && darr_empty(no_arena));
+    TEST_PASS();
+}
+
+TEST_CASE(clone)
+{
+    DArr(int) a = darr(TEST_ARENA);
+    for (int i = 0; i < 100; ++i)
+        TEST_ASSERT(darr_push(a, i));
+    size_t source_total = TEST_ARENA->total;
+
+    Arena other = {0};
+    __typeof__(a) copy = darr_clone(a, &other);
+    TEST_EXPECT(copy.arena == &other && copy.length == 100 && copy.cap >= 100);
+    TEST_EXPECT(copy.data != a.data && memcmp(copy.data, a.data, 100 * sizeof(int)) == 0);
+    TEST_EXPECT(other.total >= 100 * sizeof(int));
+    TEST_EXPECT_UINT(TEST_ARENA->total, source_total);
+
+    // The two arrays change independently, and the copy grows in its own arena.
+    darr_get(copy, 0) = -1;
+    darr_get(a, 1) = -2;
+    TEST_ASSERT(darr_push(copy, 100));
+    TEST_EXPECT(darr_get(a, 0) == 0 && darr_get(copy, 1) == 1 && a.length == 100 && copy.length == 101);
+    TEST_EXPECT_UINT(TEST_ARENA->total, source_total);
+
+    // Freeing the destination leaves the source intact.
+    arena_free(&other);
+    TEST_EXPECT(darr_get(a, 99) == 99);
+
+    DArr(int) empty = darr(TEST_ARENA);
+    __typeof__(empty) empty_copy = darr_clone(empty, TEST_ARENA);
+    TEST_EXPECT(!empty_copy.data && empty_copy.length == 0 && empty_copy.arena == TEST_ARENA);
+    TEST_PASS();
+}
+
 TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized, edit,
-           insert_from_self, append, reverse_sort_find)
+           insert_from_self, append, reverse_sort_find, resize, clone)

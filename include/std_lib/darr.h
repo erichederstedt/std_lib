@@ -123,4 +123,33 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
         darr__ok;                                                                                 \
     })
 
+// Sets the length to N, growing as needed. Elements exposed by a longer length are zeroed, including
+// slots that held popped elements. Shrinking keeps the capacity. Returns false, changing nothing, for
+// a missing arena or an oversized request.
+#define darr_resize(A, N)                                                                         \
+    ({                                                                                            \
+        __typeof__(&(A)) darr__z = &(A);                                                          \
+        size_t darr__length = (N);                                                                \
+        bool darr__ok = darr_reserve(*darr__z, darr__length);                                     \
+        if (darr__ok)                                                                             \
+        {                                                                                         \
+            if (darr__length > darr__z->length)                                                   \
+                memset(darr__z->data + darr__z->length, 0,                                        \
+                       (darr__length - darr__z->length) * sizeof(*darr__z->data));                \
+            darr__z->length = darr__length;                                                       \
+        }                                                                                         \
+        darr__ok;                                                                                 \
+    })
+
+// A copy of the array, of the same type, with its own storage in ARENA. Changes to either array do not
+// affect the other. If allocation fails (or ARENA is NULL) the copy is empty, so compare lengths to
+// detect that.
+#define darr_clone(A, ARENA)                                                                      \
+    ({                                                                                            \
+        __typeof__(&(A)) darr__src = &(A);                                                        \
+        __typeof__(A) darr__copy = darr(ARENA);                                                   \
+        darr_append(darr__copy, darr__src->data, darr__src->length);                              \
+        darr__copy;                                                                               \
+    })
+
 #endif // STD_LIB_DARR_H

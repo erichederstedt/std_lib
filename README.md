@@ -188,6 +188,11 @@ Both array types also have `first`, `last`, `insert`, `remove` (keeping order), 
 equality functions take elements by value, `int compare(T a, T b)` and `int equal(T a, T b)`, so
 `sv_compare` and `sv_eq` work directly on arrays of views.
 
+`darr_resize(a, n)` sets the length to `n`, zero-filling any new elements, and keeps the storage
+when shrinking. It returns false and changes nothing if growing fails. `darr_clone(a, arena)`
+returns a copy with its own storage in `arena`. Its type is `__typeof__(a)`, so declare the result
+that way unless the compiler has structural typing.
+
 ### Maps
 
 ```c

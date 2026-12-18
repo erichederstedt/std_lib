@@ -542,6 +542,13 @@ String_View sv_from(String_View sv, size_t start)
     return sv_slice(sv, start, sv.length);
 }
 
+int sv_fputs(String_View sv, FILE *stream)
+{
+    if (!sv.length)
+        return 0;
+    return fwrite(sv.buffer, 1, sv.length, stream) == sv.length ? 0 : EOF;
+}
+
 int sv_eq(String_View a, String_View b)
 {
     return a.length == b.length && (a.length == 0 || memcmp(a.buffer, b.buffer, a.length) == 0);

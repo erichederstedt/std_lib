@@ -13,6 +13,7 @@ A non-owning view of a string. Slicing creates another view of the same buffer.
 #define STRING_VIEW_H
 
 #include <stddef.h>
+#include <stdio.h>
 
 typedef struct String_View
 {
@@ -30,8 +31,13 @@ int string_view_is_integer(String_View sv, int base);
 // Helpers used by the library. A view of NULL with length 0 is the empty string.
 #define SV(literal) string_view((char *)(literal), sizeof(literal) - 1)
 #define SV_NULL string_view(NULL, 0)
+// SV_ARG evaluates `sv` twice, so pass a variable rather than an expression such as arr_pop(a).
+// "%.*s" also stops at an embedded NUL. sv_fputs has neither problem.
 #define SV_FMT "%.*s"
 #define SV_ARG(sv) (int)(sv).length, (sv).buffer
+
+// Writes every byte of the view, like fputs. Returns EOF on error and a nonnegative value otherwise.
+int sv_fputs(String_View sv, FILE *stream);
 
 String_View sv_slice(String_View sv, size_t start, size_t end); // [start, end), clamped
 String_View sv_from(String_View sv, size_t start);              // [start, length), clamped

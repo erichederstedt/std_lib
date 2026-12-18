@@ -1,3 +1,5 @@
+#include "std_lib/arr.h"
+#include "std_lib/fs.h"
 #include "std_lib/test.h"
 
 #include <errno.h>
@@ -202,4 +204,26 @@ TEST_CASE(double_matches_strtod)
 #define DOUBLE_MATCHES_STRTOD
 #endif
 
-TEST_SUITE(bounded, integer_limits, empty, bytes, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)
+TEST_CASE(print_once)
+{
+    Arr(String_View, 3) words = {0};
+    TEST_ASSERT(arr_push(words, SV("one")) && arr_push(words, SV("two\0")) && arr_push(words, SV("three")));
+    const char *path = "build/test_string_view_print.txt";
+    FILE *file = fopen(path, "wb");
+    TEST_ASSERT(file);
+    TEST_EXPECT(sv_fputs(arr_pop(words), file) >= 0);
+    TEST_EXPECT_UINT(words.length, 2);
+    TEST_EXPECT(sv_fputs(arr_pop(words), file) >= 0);
+    TEST_EXPECT(sv_fputs(SV_NULL, file) >= 0);
+    TEST_EXPECT_UINT(words.length, 1);
+    fclose(file);
+
+    uint8_t *data;
+    size_t size;
+    TEST_ASSERT(fs_read_file(TEST_ARENA, path, &data, &size) == ERR_OK);
+    remove(path);
+    TEST_EXPECT_SV(string_view((char *)data, size), SV("threetwo\0"));
+    TEST_PASS();
+}
+
+TEST_SUITE(bounded, integer_limits, empty, bytes, print_once, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)

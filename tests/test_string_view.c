@@ -129,7 +129,7 @@ TEST_CASE(double_rounding)
         {".", 0},
     };
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
-        EXPECT_DOUBLE(string_view_s((char *)cases[i].text), cases[i].bits);
+        EXPECT_DOUBLE(string_view_s(cases[i].text), cases[i].bits);
 
     // Digits beyond those needed for rounding still decide a tie.
     char *tie = arena_printf(TEST_ARENA, "9007199254740993.%01000d", 0);
@@ -165,7 +165,7 @@ TEST_CASE(double_limits)
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
         errno = 0;
-        EXPECT_DOUBLE(string_view_s((char *)cases[i].text), cases[i].bits);
+        EXPECT_DOUBLE(string_view_s(cases[i].text), cases[i].bits);
         TEST_EXPECTF((errno == ERANGE) == cases[i].range_error, "%s: errno %d", cases[i].text, errno);
     }
     TEST_EXPECT(isnan(string_view_to_double(SV("nan"))));
@@ -222,8 +222,24 @@ TEST_CASE(print_once)
     size_t size;
     TEST_ASSERT(fs_read_file(TEST_ARENA, path, &data, &size) == ERR_OK);
     remove(path);
-    TEST_EXPECT_SV(string_view((char *)data, size), SV("threetwo\0"));
+    TEST_EXPECT_SV(string_view((const char *)data, size), SV("threetwo\0"));
     TEST_PASS();
 }
 
-TEST_SUITE(bounded, integer_limits, empty, bytes, print_once, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)
+// 1 when the expression is a pointer to const char, so that writing through it does not compile.
+#define IS_CONST_BUFFER(_E_) _Generic((_E_), const char *: 1, default: 0)
+
+TEST_CASE(read_only)
+{
+    const char text[] = "constant";
+    String_View literal = SV("literal");
+    TEST_EXPECT(IS_CONST_BUFFER(literal.buffer));
+    TEST_EXPECT(IS_CONST_BUFFER(string_view(text, 3).buffer));
+    TEST_EXPECT(IS_CONST_BUFFER(string_view_s(text).buffer));
+    TEST_EXPECT(IS_CONST_BUFFER(sv_slice(literal, 1, 3).buffer));
+    TEST_EXPECT(IS_CONST_BUFFER(sv_trim_space(literal).buffer));
+    TEST_EXPECT_STR(string_view_s(text), "constant");
+    TEST_PASS();
+}
+
+TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)

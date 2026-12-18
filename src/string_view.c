@@ -7,11 +7,11 @@
 #include <stdint.h>
 #include <stdlib.h>
 
-String_View string_view(char *buffer, size_t length)
+String_View string_view(const char *buffer, size_t length)
 {
     return (String_View){buffer, length};
 }
-String_View string_view_s(char *buffer)
+String_View string_view_s(const char *buffer)
 {
     return (String_View){buffer, strlen(buffer)};
 }
@@ -556,7 +556,7 @@ int sv_eq(String_View a, String_View b)
 
 int sv_eq_c(String_View a, const char *b)
 {
-    return sv_eq(a, string_view((char *)b, strlen(b)));
+    return sv_eq(a, string_view_s(b));
 }
 
 char sv_lower_char(char c)

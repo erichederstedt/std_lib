@@ -58,14 +58,14 @@ TEST_CASE(collisions)
     Str_Map m = {.arena = TEST_ARENA};
     for (size_t i = 0; i < 3; ++i)
     {
-        str_map_set(&m, string_view_s((char *)pairs[i][0]), 2 * i);
-        str_map_set(&m, string_view_s((char *)pairs[i][1]), 2 * i + 1);
+        str_map_set(&m, string_view_s(pairs[i][0]), 2 * i);
+        str_map_set(&m, string_view_s(pairs[i][1]), 2 * i + 1);
     }
     TEST_EXPECT_UINT(m.count, 6);
     for (size_t i = 0; i < 3; ++i)
     {
-        TEST_EXPECT_UINT(get_or(&m, string_view_s((char *)pairs[i][0]), 99), 2 * i);
-        TEST_EXPECT_UINT(get_or(&m, string_view_s((char *)pairs[i][1]), 99), 2 * i + 1);
+        TEST_EXPECT_UINT(get_or(&m, string_view_s(pairs[i][0]), 99), 2 * i);
+        TEST_EXPECT_UINT(get_or(&m, string_view_s(pairs[i][1]), 99), 2 * i + 1);
     }
 
     // Removing one key of a pair leaves the other reachable.

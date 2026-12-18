@@ -147,7 +147,7 @@ static int test__expect_sv(String_View actual, String_View expected, const char 
     test__expect_sv((_ACTUAL_), (_EXPECTED_), #_ACTUAL_, __FILE__, __LINE__)
 // A String_View against a C string.
 #define TEST_EXPECT_STR(_ACTUAL_, _EXPECTED_) \
-    test__expect_sv((_ACTUAL_), string_view_s((char *)(_EXPECTED_)), #_ACTUAL_, __FILE__, __LINE__)
+    test__expect_sv((_ACTUAL_), string_view_s(_EXPECTED_), #_ACTUAL_, __FILE__, __LINE__)
 
 #define TEST_PASS() return TEST_RESULT_PASS
 

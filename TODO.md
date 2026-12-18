@@ -47,7 +47,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 - [x] Build [Str_Map](include/std_lib/str_map.h) on the generic [Map](include/std_lib/map.h) implementation. Preserve string-content equality and arena-owned copies of inserted keys. Test that changing the original key buffer does not affect lookup.
 - [x] Migrate `ARRAY_PUSH` and `ARRAY_RESERVE` callers, including [fs_read_entry](src/fs_linux.c), to `DArr`. Keep `arena_grow` as the allocation primitive and retire the old macros after migration.
-- [ ] Make `String_View.buffer` and read-only constructor inputs `const char *`. Update callers and remove casts that discard constness. Check that literal-backed views cannot be modified through the API.
+- [x] Make `String_View.buffer` and read-only constructor inputs `const char *`. Update callers and remove casts that discard constness. Check that literal-backed views cannot be modified through the API.
 - [ ] Add `const char *error_string(Error error)` to [error.h](include/std_lib/error.h). Cover every enum value and provide a fallback for unknown codes.
 
 ## 4. Add slices and extend containers

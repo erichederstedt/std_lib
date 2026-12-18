@@ -269,7 +269,7 @@ Paths are UTF-8, and both systems accept `/`. Functions that can fail return an 
   and container storage, lives until `arena_clear` or `arena_free`. Neither frees individual
   allocations.
 - **Views own nothing.** A `String_View` is valid while the bytes it points into are. Slicing makes
-  another view of the same bytes. A view of a literal must not be written through.
+  another view of the same bytes. Its `buffer` is `const char *`, so views of literals stay read-only.
 - **`Arr` is a value.** Its elements live inside the struct, so assigning or passing an `Arr` copies
   them.
 - **`DArr` and `Map` store their elements in their arena.** Growth can move the storage, which

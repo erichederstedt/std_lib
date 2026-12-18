@@ -15,13 +15,14 @@ A non-owning view of a string. Slicing creates another view of the same buffer.
 #include <stddef.h>
 #include <stdio.h>
 
+// The bytes are read-only through a view, so views of literals are safe.
 typedef struct String_View
 {
-    char *buffer;
+    const char *buffer;
     size_t length;
 } String_View;
-String_View string_view(char *buffer, size_t length);
-String_View string_view_s(char *buffer);
+String_View string_view(const char *buffer, size_t length);
+String_View string_view_s(const char *buffer);
 
 long long string_view_to_long_long(String_View string_view, int base);
 // Correctly rounded, ties to even. Overflow gives +-inf and underflow +-0, both setting errno to ERANGE.
@@ -29,7 +30,7 @@ double string_view_to_double(String_View string_view);
 int string_view_is_integer(String_View sv, int base);
 
 // Helpers used by the library. A view of NULL with length 0 is the empty string.
-#define SV(literal) string_view((char *)(literal), sizeof(literal) - 1)
+#define SV(literal) string_view((literal), sizeof(literal) - 1)
 #define SV_NULL string_view(NULL, 0)
 // SV_ARG evaluates `sv` twice, so pass a variable rather than an expression such as arr_pop(a).
 // "%.*s" also stops at an embedded NUL. sv_fputs has neither problem.

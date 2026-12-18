@@ -137,7 +137,8 @@ static DWORD chunk_size(size_t remaining)
     return remaining > 1024 * 1024 ? 1024 * 1024 : (DWORD)remaining;
 }
 
-static Error read_all(Arena *arena, HANDLE file, size_t expected, String_View *out)
+// Reads to the end into a NUL-terminated buffer in the arena. The NUL is excluded from `size`.
+static Error read_all(Arena *arena, HANDLE file, size_t expected, char **data, size_t *size)
 {
     if (expected >= PTRDIFF_MAX)
         return ERR_FILE_TOO_LARGE;
@@ -166,7 +167,8 @@ static Error read_all(Arena *arena, HANDLE file, size_t expected, String_View *o
         }
     }
     buf[used] = 0;
-    *out = string_view(buf, used);
+    *data = buf;
+    *size = used;
     return ERR_OK;
 }
 
@@ -182,13 +184,14 @@ Error fs_read_file(Arena *arena, const char *path, uint8_t **data, size_t *size)
     if (err != ERR_OK)
         return err;
 
-    String_View bytes;
-    err = read_all(arena, file, length, &bytes);
+    char *bytes;
+    size_t count;
+    err = read_all(arena, file, length, &bytes, &count);
     CloseHandle(file);
     if (err == ERR_OK)
     {
-        *data = (uint8_t *)bytes.buffer;
-        *size = bytes.length;
+        *data = (uint8_t *)bytes;
+        *size = count;
     }
     return err;
 }
@@ -705,7 +708,11 @@ Error fs_run(Arena *arena, const char *const *argv, int argc, const char *cwd, i
     if (reader)
     {
         // Drain before waiting so writes larger than the pipe buffer can finish.
-        err = read_all(arena, reader, 4095, output);
+        char *bytes;
+        size_t count;
+        err = read_all(arena, reader, 4095, &bytes, &count);
+        if (err == ERR_OK)
+            *output = string_view(bytes, count);
         CloseHandle(reader);
     }
     DWORD status;

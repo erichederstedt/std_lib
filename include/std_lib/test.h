@@ -11,8 +11,9 @@ A minimal test framework. One test executable per package:
     TEST_SUITE(test_a, test_b)
 
 Every test runs, even after one fails; the summary counts passed, failed and skipped tests and the exit code
-is the number of failures. A test that needs missing game data or a missing tool calls TEST_SKIP("why").
-Arguments name the tests to run (`test_pbo.exe test_write test_vfs`); with none, all run.
+is the number of failures (at most 125). A test that needs missing game data or a missing tool calls TEST_SKIP("why").
+Arguments name the tests to run (`test_pbo.exe test_write test_vfs`); with none, all run. Unknown names are
+reported and count as failures, and the named tests that exist still run.
 
 Each test gets a fresh arena, `TEST_ARENA`, released when it ends.
 
@@ -143,18 +144,49 @@ static int test__expect_sv(String_View actual, String_View expected, const char 
 
 typedef int (*Test_Fn)(void);
 
+static int test__is_separator(char c)
+{
+    return c == ' ' || c == ',' || c == '\t' || c == '\n' || c == '\r';
+}
+
+// Whether `name` is one of the stringified test names ("test_a, test_b").
+static int test__has_name(const char *names, const char *name)
+{
+    size_t length = strlen(name);
+    for (const char *p = names;;)
+    {
+        while (test__is_separator(*p))
+            p++;
+        if (!*p)
+            return 0;
+        const char *start = p;
+        while (*p && !test__is_separator(*p))
+            p++;
+        if ((size_t)(p - start) == length && memcmp(start, name, length) == 0)
+            return 1;
+    }
+}
+
 // Runs the tests; `names` is the stringified list of their names ("test_a, test_b").
 static int test__run(Test_Fn const *tests, size_t count, const char *names, int argc, char **argv)
 {
-    int passed = 0, failed = 0, skipped = 0;
+    int passed = 0, failed = 0, skipped = 0, unknown = 0;
+    for (int a = 1; a < argc; a++)
+    {
+        if (!test__has_name(names, argv[a]))
+        {
+            fprintf(stderr, "unknown test: %s\n", argv[a]);
+            unknown++;
+        }
+    }
     const char *p = names;
     for (size_t i = 0; i < count; i++)
     {
         // The next name in the list.
-        while (*p == ' ' || *p == ',' || *p == '\t' || *p == '\n' || *p == '\r')
+        while (test__is_separator(*p))
             p++;
         const char *start = p;
-        while (*p && *p != ',' && *p != ' ' && *p != '\t' && *p != '\n' && *p != '\r')
+        while (*p && !test__is_separator(*p))
             p++;
         char name[256];
         size_t n = (size_t)(p - start) < sizeof(name) - 1 ? (size_t)(p - start) : sizeof(name) - 1;
@@ -194,8 +226,13 @@ static int test__run(Test_Fn const *tests, size_t count, const char *names, int 
         }
         fflush(stdout);
     }
-    printf("%d passed, %d failed, %d skipped\n", passed, failed, skipped);
-    return failed;
+    if (unknown)
+        printf("%d passed, %d failed, %d skipped, %d unknown\n", passed, failed, skipped, unknown);
+    else
+        printf("%d passed, %d failed, %d skipped\n", passed, failed, skipped);
+    failed += unknown;
+    return failed < 125 ? failed : 125; // exit statuses wrap at 256
+
 }
 
 #define TEST_SUITE(...)                                                                    \

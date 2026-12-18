@@ -183,4 +183,84 @@ TEST_CASE(randomized)
     TEST_PASS();
 }
 
-TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first, boundaries, randomized)
+TEST_CASE(first_last)
+{
+    Arr(int, 3) a = {{5, 6, 7}, 3};
+    TEST_EXPECT_INT(arr_first(a), 5);
+    TEST_EXPECT_INT(arr_last(a), 7);
+    arr_first(a) = 1;
+    arr_last(a) = 9;
+    TEST_EXPECT(a.data[0] == 1 && a.data[2] == 9);
+    a.length = 1;
+    TEST_EXPECT(&arr_first(a) == &arr_last(a));
+    TEST_EXPECT_INT(run_child("arr_first_empty"), 42);
+    TEST_EXPECT_INT(run_child("arr_last_empty"), 42);
+    TEST_PASS();
+}
+
+TEST_CASE(insert)
+{
+    Arr(int, 5) a = {{2, 4}, 2};
+    TEST_ASSERT(arr_insert(a, 0, 1));
+    TEST_ASSERT(arr_insert(a, 2, 3));
+    TEST_ASSERT(arr_insert(a, a.length, 5));
+    TEST_EXPECT(a.length == 5 && a.data[0] == 1 && a.data[1] == 2 && a.data[2] == 3 && a.data[3] == 4 && a.data[4] == 5);
+
+    // A full array skips the value.
+    int evaluated = 0;
+    TEST_EXPECT(!arr_insert(a, 0, ++evaluated));
+    TEST_EXPECT_INT(evaluated, 0);
+    TEST_EXPECT_UINT(a.length, 5);
+
+    // The value is read before elements move.
+    Arr(int, 3) b = {{7, 8}, 2};
+    TEST_ASSERT(arr_insert(b, 0, arr_last(b)));
+    TEST_EXPECT(b.data[0] == 8 && b.data[1] == 7 && b.data[2] == 8);
+    TEST_EXPECT_INT(run_child("arr_insert_past_end"), 42);
+    TEST_PASS();
+}
+
+TEST_CASE(removal)
+{
+    Arr(int, 5) a = {{1, 2, 3, 4, 5}, 5};
+    TEST_EXPECT_INT(arr_remove(a, 0), 1);
+    TEST_EXPECT_INT(arr_remove(a, 1), 3);
+    TEST_EXPECT_INT(arr_remove(a, a.length - 1), 5);
+    TEST_EXPECT(a.length == 2 && a.data[0] == 2 && a.data[1] == 4);
+    TEST_EXPECT_INT(run_child("arr_remove_end"), 42);
+
+    // Swap removal moves the last element into the hole.
+    Arr(int, 4) b = {{1, 2, 3, 4}, 4};
+    TEST_EXPECT_INT(arr_swap_remove(b, 1), 2);
+    TEST_EXPECT(b.length == 3 && b.data[0] == 1 && b.data[1] == 4 && b.data[2] == 3);
+    TEST_EXPECT_INT(arr_swap_remove(b, 2), 3);
+    TEST_EXPECT(b.length == 2 && b.data[1] == 4);
+    TEST_EXPECT_INT(arr_swap_remove(b, 0), 1);
+    TEST_EXPECT_INT(arr_swap_remove(b, 0), 4);
+    TEST_EXPECT(arr_empty(b));
+    TEST_EXPECT_INT(run_child("arr_swap_remove_end"), 42);
+    TEST_PASS();
+}
+
+TEST_CASE(append)
+{
+    Arr(int, 6) a = {0};
+    int more[] = {1, 2, 3};
+    TEST_ASSERT(arr_append(a, more, 3));
+    TEST_ASSERT(arr_append(a, NULL, 0));
+    // From the array's own storage.
+    TEST_ASSERT(arr_append(a, a.data + 1, 2));
+    TEST_EXPECT(a.length == 5 && a.data[3] == 2 && a.data[4] == 3);
+
+    // Too many appends nothing; an exact fit fills the array.
+    TEST_EXPECT(!arr_append(a, more, 2));
+    TEST_EXPECT_UINT(a.length, 5);
+    TEST_ASSERT(arr_append(a, a.data, 1));
+    TEST_EXPECT(arr_full(a) && a.data[5] == 1);
+    TEST_EXPECT(!arr_append(a, more, 1));
+    TEST_EXPECT(arr_append(a, more, 0));
+    TEST_PASS();
+}
+
+TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first, boundaries, randomized,
+           first_last, insert, removal, append)

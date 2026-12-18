@@ -31,6 +31,26 @@ static int run(const char *name, Arena *arena)
         arr_clear(a);
         return arr_get(a, 0);
     }
+    if (!strcmp(name, "arr_first_empty") || !strcmp(name, "arr_last_empty"))
+    {
+        arr_clear(a);
+        return name[4] == 'f' ? arr_first(a) : arr_last(a);
+    }
+    if (!strcmp(name, "arr_insert_past_end"))
+    {
+        arr_pop(a);
+        return arr_insert(a, 2, 9);
+    }
+    if (!strcmp(name, "arr_remove_end"))
+        return arr_remove(a, 2);
+    if (!strcmp(name, "arr_swap_remove_end"))
+        return arr_swap_remove(a, 2);
+    if (!strcmp(name, "darr_last_empty"))
+        return darr_last(unallocated);
+    if (!strcmp(name, "darr_insert_past_end"))
+        return darr_insert(d, 3, 9);
+    if (!strcmp(name, "darr_remove_end"))
+        return darr_remove(d, 2);
     if (!strcmp(name, "arr_pop_empty"))
     {
         arr_pop(a);

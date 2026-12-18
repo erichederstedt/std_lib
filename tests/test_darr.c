@@ -200,4 +200,92 @@ TEST_CASE(randomized)
     TEST_PASS();
 }
 
-TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized)
+static int darr_equals(const int *data, size_t length, const int *want, size_t want_length)
+{
+    return length == want_length && (!length || memcmp(data, want, length * sizeof(*data)) == 0);
+}
+#define EXPECT_ELEMENTS(_A_, ...)                                                                           \
+    do                                                                                                    \
+    {                                                                                                     \
+        static const int want__[] = {__VA_ARGS__};                                                        \
+        TEST_EXPECTF(darr_equals((_A_).data, (_A_).length, want__, sizeof(want__) / sizeof(*want__)),     \
+                     "%s has the wrong elements", #_A_);                                                  \
+    } while (0)
+
+TEST_CASE(edit)
+{
+    DArr(int) a = darr(TEST_ARENA);
+    TEST_ASSERT(darr_insert(a, 0, 2));
+    TEST_ASSERT(darr_insert(a, 0, 1));
+    TEST_ASSERT(darr_insert(a, a.length, 4));
+    TEST_ASSERT(darr_insert(a, 2, 3));
+    EXPECT_ELEMENTS(a, 1, 2, 3, 4);
+    TEST_EXPECT(darr_first(a) == 1 && darr_last(a) == 4);
+    darr_last(a) = 5;
+
+    TEST_EXPECT_INT(darr_remove(a, 1), 2);
+    EXPECT_ELEMENTS(a, 1, 3, 5);
+    TEST_EXPECT_INT(darr_swap_remove(a, 0), 1);
+    EXPECT_ELEMENTS(a, 5, 3);
+
+    TEST_EXPECT_INT(run_child("darr_last_empty"), 42);
+    TEST_EXPECT_INT(run_child("darr_insert_past_end"), 42);
+    TEST_EXPECT_INT(run_child("darr_remove_end"), 42);
+    TEST_PASS();
+}
+
+TEST_CASE(insert_from_self)
+{
+    // Growth moves the data, so the value must be read first.
+    TEST_ARENA->block_size = 128;
+    DArr(int) a = darr(TEST_ARENA);
+    for (int i = 0; i < 8; ++i)
+        TEST_ASSERT(darr_push(a, i));
+    while (!darr_full(a))
+        TEST_ASSERT(darr_push(a, -1));
+    arena_alloc(TEST_ARENA, 1); // so the array cannot grow in place
+    int *data = a.data;
+    TEST_ASSERT(darr_insert(a, 0, darr_get(a, 7)));
+    TEST_EXPECT(a.data != data);
+    TEST_EXPECT(darr_get(a, 0) == 7 && darr_get(a, 1) == 0 && darr_get(a, 8) == 7);
+    TEST_PASS();
+}
+
+TEST_CASE(append)
+{
+    TEST_ARENA->block_size = 128;
+    DArr(int) a = darr(TEST_ARENA);
+    int more[] = {1, 2, 3};
+    TEST_ASSERT(darr_append(a, more, 3));
+    TEST_ASSERT(darr_append(a, NULL, 0));
+    EXPECT_ELEMENTS(a, 1, 2, 3);
+
+    // Appending the whole array to itself, with growth moving the storage.
+    while (!darr_full(a))
+        TEST_ASSERT(darr_push(a, 4));
+    arena_alloc(TEST_ARENA, 1); // so the array cannot grow in place
+    size_t length = a.length;
+    int *data = a.data;
+    TEST_ASSERT(darr_append(a, a.data, a.length));
+    TEST_EXPECT(a.data != data && a.length == 2 * length);
+    int ok = 1;
+    for (size_t i = 0; i < length; ++i)
+        ok &= darr_get(a, i) == darr_get(a, i + length);
+    TEST_EXPECT(ok);
+
+    // Part of the array, without growth.
+    TEST_ASSERT(darr_reserve(a, a.length + 2));
+    TEST_ASSERT(darr_append(a, a.data + 1, 2));
+    TEST_EXPECT(darr_get(a, a.length - 2) == 2 && darr_get(a, a.length - 1) == 3);
+
+    // Oversized appends fail and change nothing.
+    length = a.length;
+    TEST_EXPECT(!darr_append(a, more, SIZE_MAX));
+    TEST_EXPECT_UINT(a.length, length);
+    DArr(int) no_arena = {0};
+    TEST_EXPECT(!darr_append(no_arena, more, 1));
+    TEST_PASS();
+}
+
+TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized, edit,
+           insert_from_self, append)

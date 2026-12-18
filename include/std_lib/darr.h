@@ -40,6 +40,10 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
 #define darr_clear(A) arr_clear(A)
 #define darr_get(A, I) arr_get(A, I)
 #define darr_pop(...) arr_pop(__VA_ARGS__)
+#define darr_first(A) arr_first(A)
+#define darr_last(A) arr_last(A)
+#define darr_remove(A, I) arr_remove(A, I)
+#define darr_swap_remove(A, I) arr_swap_remove(A, I)
 
 // True when the next push needs to grow the buffer, including before the first allocation.
 #define darr_full(A)                     \
@@ -69,6 +73,50 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
         if (darr__ok)                                                \
             darr__a->data[darr__a->length++] = darr__v;              \
         darr__ok;                                                    \
+    })
+
+// Inserts V at index I (0 <= I <= length), moving later elements up and growing as needed.
+// Evaluates V first, since it may refer to an element. Aborts when I > length. Returns false,
+// like darr_push, only for a missing arena or an oversized request.
+#define darr_insert(A, I, V)                                                                     \
+    ({                                                                                           \
+        __typeof__(&(A)) darr__a = &(A);                                                         \
+        size_t darr__i = (I);                                                                    \
+        if (darr__i > darr__a->length)                                                           \
+            abort();                                                                             \
+        __typeof__(*darr__a->data) darr__v = (V);                                                \
+        bool darr__ok = darr__i <= darr__a->length && darr_reserve(*darr__a, darr__a->length + 1); \
+        if (darr__ok)                                                                            \
+        {                                                                                        \
+            arr__open(darr__a->data, darr__a->length++, darr__i, sizeof(*darr__a->data));        \
+            darr__a->data[darr__i] = darr__v;                                                    \
+        }                                                                                        \
+        darr__ok;                                                                                \
+    })
+
+// Appends N elements copied from P, growing as needed. P may point into the array itself, even if
+// growth moves the data. Returns false, appending nothing, for a missing arena or an oversized
+// request. P may be NULL when N is 0.
+#define darr_append(A, P, N)                                                                      \
+    ({                                                                                            \
+        __typeof__(&(A)) darr__a = &(A);                                                          \
+        const __typeof__(*darr__a->data) *darr__p = (P);                                          \
+        size_t darr__n = (N);                                                                     \
+        /* Remember where a source inside the array is, to find it again after growth. */         \
+        uintptr_t darr__from = (uintptr_t)darr__p, darr__start = (uintptr_t)darr__a->data;        \
+        bool darr__inside = darr__a->data && darr__from >= darr__start &&                         \
+                            darr__from < (uintptr_t)(darr__a->data + darr__a->cap);               \
+        size_t darr__offset = darr__inside ? (size_t)(darr__p - darr__a->data) : 0;               \
+        bool darr__ok = darr__n <= SIZE_MAX - darr__a->length &&                                  \
+                        darr_reserve(*darr__a, darr__a->length + darr__n);                        \
+        if (darr__ok && darr__n)                                                                  \
+        {                                                                                         \
+            if (darr__inside)                                                                     \
+                darr__p = darr__a->data + darr__offset;                                           \
+            memmove(darr__a->data + darr__a->length, darr__p, darr__n * sizeof(*darr__a->data));  \
+            darr__a->length += darr__n;                                                           \
+        }                                                                                         \
+        darr__ok;                                                                                 \
     })
 
 #endif // STD_LIB_DARR_H

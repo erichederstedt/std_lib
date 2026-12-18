@@ -429,7 +429,9 @@ char *fs_temp_dir(Arena *arena)
     return path ? path : arena_strdup(arena, "/tmp");
 }
 
-static int spawn_program(const char *const *argv, int argc, const char *cwd, int capture_fd, pid_t *pid)
+// `capture_fd` receives stdout and stderr when not -1. The child closes both pipe ends after
+// redirecting, rather than relying on close-on-exec, so even a failed exec leaves only std streams.
+static int spawn_program(const char *const *argv, int argc, const char *cwd, int capture_fd, int read_fd, pid_t *pid)
 {
     char **args = calloc((size_t)argc + 1, sizeof(*args));
     if (!args)
@@ -441,12 +443,16 @@ static int spawn_program(const char *const *argv, int argc, const char *cwd, int
     int code = posix_spawn_file_actions_init(&actions);
     if (code == 0)
     {
-        if (cwd)
-            code = posix_spawn_file_actions_addchdir_np(&actions, cwd);
-        if (code == 0 && capture_fd >= 0)
+        if (capture_fd >= 0)
             code = posix_spawn_file_actions_adddup2(&actions, capture_fd, STDOUT_FILENO);
         if (code == 0 && capture_fd >= 0)
             code = posix_spawn_file_actions_adddup2(&actions, capture_fd, STDERR_FILENO);
+        if (code == 0 && capture_fd > STDERR_FILENO)
+            code = posix_spawn_file_actions_addclose(&actions, capture_fd);
+        if (code == 0 && read_fd > STDERR_FILENO)
+            code = posix_spawn_file_actions_addclose(&actions, read_fd);
+        if (code == 0 && cwd)
+            code = posix_spawn_file_actions_addchdir_np(&actions, cwd);
         if (code == 0)
             code = posix_spawnp(pid, args[0], &actions, NULL, args, environ);
         posix_spawn_file_actions_destroy(&actions);
@@ -472,7 +478,7 @@ Error fs_run(Arena *arena, const char *const *argv, int argc, const char *cwd, i
     }
 
     pid_t pid;
-    int code = spawn_program(argv, argc, cwd, pipe_fd[1], &pid);
+    int code = spawn_program(argv, argc, cwd, pipe_fd[1], pipe_fd[0], &pid);
     if (output)
         close(pipe_fd[1]);
     if (code != 0)

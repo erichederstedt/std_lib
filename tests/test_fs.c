@@ -4,6 +4,7 @@
 #include "std_lib/test.h"
 
 #include <stdlib.h>
+#include <string.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -36,6 +37,23 @@ static int make_link(const char *root, const char *target, const char *link)
     return symlink(target, link) == 0;
 }
 #endif
+
+// Valgrind runs the child of posix_spawnp as a full fork, which cannot report a failed exec or chdir.
+// The run then succeeds with exit code 127 instead of returning an error.
+static int under_valgrind(void)
+{
+    const char *preload = getenv("LD_PRELOAD");
+    return preload && strstr(preload, "vgpreload");
+}
+
+static int expect_not_started(Error err, int status, const char *file, unsigned line)
+{
+    if (err == ERR_NOT_FOUND || (under_valgrind() && err == ERR_OK && status == 127))
+        return 1;
+    test__report(file, line, "got error %d and status %d, want ERR_NOT_FOUND", err, status);
+    return 0;
+}
+#define EXPECT_NOT_STARTED(_ERR_, _STATUS_) expect_not_started((_ERR_), (_STATUS_), __FILE__, __LINE__)
 
 TEST_CASE(paths)
 {
@@ -254,11 +272,17 @@ TEST_CASE(run_errors)
     const char *pwd[] = {"/bin/pwd"};
 #endif
     const char *missing[] = {"./missing"};
-    TEST_EXPECT_INT(fs_run(TEST_ARENA, missing, 1, dir, &status, &output), ERR_NOT_FOUND);
-    TEST_EXPECT_INT(fs_run(NULL, missing, 1, dir, &status, NULL), ERR_NOT_FOUND);
+    status = -1;
+    Error err = fs_run(TEST_ARENA, missing, 1, dir, &status, &output);
+    EXPECT_NOT_STARTED(err, status);
+    status = -1;
+    err = fs_run(NULL, missing, 1, dir, &status, NULL);
+    EXPECT_NOT_STARTED(err, status);
     TEST_EXPECT_INT(fs_run(NULL, pwd, 0, NULL, &status, NULL), ERR_INVALID_ARGUMENT);
     TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
-    TEST_EXPECT_INT(fs_run(NULL, pwd, 1, dir, &status, NULL), ERR_NOT_FOUND);
+    status = -1;
+    err = fs_run(NULL, pwd, 1, dir, &status, NULL);
+    EXPECT_NOT_STARTED(err, status);
     TEST_PASS();
 }
 

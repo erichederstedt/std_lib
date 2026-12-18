@@ -1,4 +1,5 @@
 CC := tcc
+AR = $(CC) -ar
 # Another directory keeps builds with other compilers or flags apart.
 BUILD ?= build
 CPPFLAGS += -Iinclude -Iinclude/std_lib
@@ -24,7 +25,25 @@ TESTS := $(patsubst tests/%.c,$(BUILD)/%$(EXE),$(wildcard tests/test_*.c))
 CHILDREN := $(patsubst tests/%.c,$(BUILD)/%$(EXE),$(wildcard tests/*_child.c))
 RUN_TESTS := $(addprefix run-,$(TESTS))
 
-.PHONY: all test clean $(RUN_TESTS)
+# Sanitizers need GCC or Clang, and their own build directory.
+ifeq ($(OS),Windows_NT)
+SAN_CC ?= clang
+SAN_AR ?= llvm-ar
+SAN_DEFINES := -D_CRT_SECURE_NO_WARNINGS
+else
+SAN_CC ?= gcc
+SAN_AR ?= ar
+endif
+SAN_FLAGS ?= -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all $(SAN_DEFINES)
+
+# Leaks and descriptors left open fail the run. Valgrind runs the child of posix_spawnp as a full fork,
+# which stays silent so that only the test reports. See fs_run for how failed starts differ.
+VALGRIND ?= valgrind
+VALGRIND_FLAGS ?= --quiet --error-exitcode=99 --leak-check=full --show-leak-kinds=definite,indirect \
+	--errors-for-leak-kinds=definite,indirect --track-fds=yes --child-silent-after-fork=yes
+VALGRIND_TESTS := $(addprefix valgrind-,$(TESTS))
+
+.PHONY: all test test-sanitize test-valgrind clean $(RUN_TESTS) $(VALGRIND_TESTS)
 all: $(LIB)
 
 ifeq ($(OS),Windows_NT)
@@ -35,6 +54,22 @@ $(BUILD)/fs_child.exe: tests/fs_child.c | $(BUILD)
 endif
 
 test: $(RUN_TESTS)
+
+# AddressSanitizer and UndefinedBehaviorSanitizer. Any report fails the run.
+test-sanitize:
+ifeq ($(OS),Windows_NT)
+	@rem Windows finds Clang's AddressSanitizer runtime next to the executables.
+	if not exist $(subst /,\,$(BUILD)/sanitize) mkdir $(subst /,\,$(BUILD)/sanitize)
+	copy /y "$(shell $(SAN_CC) -print-file-name=clang_rt.asan_dynamic-x86_64.dll)" $(subst /,\,$(BUILD)/sanitize) >nul
+endif
+	"$(MAKE)" BUILD=$(BUILD)/sanitize CC=$(SAN_CC) AR=$(SAN_AR) "CFLAGS=$(SAN_FLAGS)" test
+
+# Memcheck and descriptor checks on Linux.
+test-valgrind: $(VALGRIND_TESTS)
+
+# Valgrind also counts descriptors inherited from the caller (a terminal, make's jobserver), so close them.
+$(VALGRIND_TESTS): valgrind-%: %
+	$(VALGRIND) $(VALGRIND_FLAGS) $< 3<&- 4<&- 5<&- 6<&- 7<&- 8<&- 9<&-
 
 $(RUN_TESTS): run-%: %
 	$<
@@ -49,7 +84,7 @@ $(BUILD)/test_%$(EXE): tests/test_%.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< $(LIB) -o $@
 
 $(LIB): $(OBJECTS) | $(BUILD)
-	$(CC) -ar rcs $@ $^
+	$(AR) rcs $@ $^
 
 $(BUILD)/%.o: src/%.c Makefile | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@

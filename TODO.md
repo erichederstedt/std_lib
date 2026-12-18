@@ -8,8 +8,8 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ### Arena allocation
 
-- [ ] Check alignment, header sizes, element counts, capacity doubling and trailing NUL arithmetic in [arena.c](src/arena.c) and [arena.h](include/std_lib/arena.h). Reject overflow before allocating, copying or zeroing memory.
-- [ ] Test requests near `SIZE_MAX` in a subprocess. Verify that `arena_alloc_raw` cannot return overlapping allocations and that `arena_grow` cannot report more capacity than it allocated.
+- [x] Check alignment, header sizes, element counts, capacity doubling and trailing NUL arithmetic in [arena.c](src/arena.c) and [arena.h](include/std_lib/arena.h). Reject overflow before allocating, copying or zeroing memory.
+- [x] Test requests near `SIZE_MAX` in a subprocess. Verify that `arena_alloc_raw` cannot return overlapping allocations and that `arena_grow` cannot report more capacity than it allocated.
 - [ ] Centralize size checks so [DArr](include/std_lib/darr.h) and [Map](include/std_lib/map.h) can reuse them. Preserve the documented failure behavior of each API.
 
 ### String views
@@ -34,7 +34,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 - [ ] Add `tests/test_str_map.c` for copied keys, temporary input buffers, updates, collisions, removal, reinsertion, growth and clearing.
 - [ ] Add `tests/test_utf8.c` for scalar round trips, valid U+FFFD, invalid continuations, truncation, overlong encodings, surrogates and out-of-range values.
 - [ ] Extend the array and map suites with boundary tests and randomized operations checked against a simple reference implementation. Use a reproducible seed.
-- [ ] Run every suite through `make test`. Use a subprocess for tests that expect an abort so the rest of the suite still runs.
+- [x] Run every suite through `make test`. Use a subprocess for tests that expect an abort so the rest of the suite still runs.
 
 ### Build and documentation
 

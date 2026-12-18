@@ -28,14 +28,29 @@ static void arena_out_of_memory(size_t size)
     abort();
 }
 
+size_t arena__add(size_t a, size_t b)
+{
+    if (b > SIZE_MAX - a)
+        abort();
+    return a + b;
+}
+
+size_t arena__array_size(size_t count, size_t elem_size)
+{
+    if (!elem_size || count > PTRDIFF_MAX / elem_size)
+        abort();
+    return count * elem_size;
+}
+
 static size_t align_up(size_t n)
 {
-    return (n + ARENA_ALIGN - 1) & ~(size_t)(ARENA_ALIGN - 1);
+    return arena__add(n, ARENA_ALIGN - 1) & ~(size_t)(ARENA_ALIGN - 1);
 }
 
 static Arena_Block *block_new(Arena *arena, size_t size, int dedicated)
 {
-    Arena_Block *b = (Arena_Block *)malloc(BLOCK_HEADER + size);
+    size_t total = arena__add(arena->total, size);
+    Arena_Block *b = (Arena_Block *)malloc(arena__add(BLOCK_HEADER, size));
     if (!b)
         arena_out_of_memory(size);
     b->size = size;
@@ -46,7 +61,7 @@ static Arena_Block *block_new(Arena *arena, size_t size, int dedicated)
     if (arena->first)
         arena->first->prev = b;
     arena->first = b;
-    arena->total += size;
+    arena->total = total;
     return b;
 }
 
@@ -117,10 +132,11 @@ void *arena_realloc(Arena *arena, void *old, size_t old_size, size_t new_size)
     if (b)
     {
         size_t n = align_up(new_size);
-        Arena_Block *nb = (Arena_Block *)realloc(b, BLOCK_HEADER + n);
+        size_t total = arena__add(arena->total - b->size, n);
+        Arena_Block *nb = (Arena_Block *)realloc(b, arena__add(BLOCK_HEADER, n));
         if (!nb)
             arena_out_of_memory(new_size);
-        arena->total += n - nb->size;
+        arena->total = total;
         nb->size = n;
         nb->used = n;
         if (nb->prev)
@@ -143,10 +159,11 @@ void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t el
 {
     if (needed <= *cap)
         return;
-    size_t new_cap = *cap ? *cap * 2 : 8;
+    size_t new_cap = *cap ? arena__add(*cap, *cap) : 8;
     if (new_cap < needed)
         new_cap = needed;
-    *data = arena_realloc(arena, *data, *cap * elem_size, new_cap * elem_size);
+    size_t bytes = arena__array_size(new_cap, elem_size);
+    *data = arena_realloc(arena, *data, *cap * elem_size, bytes);
     *cap = new_cap;
 }
 
@@ -160,7 +177,7 @@ void *arena_copy(Arena *arena, const void *data, size_t size)
 
 char *arena_strndup(Arena *arena, const char *s, size_t length)
 {
-    char *p = (char *)arena_alloc_raw(arena, length + 1);
+    char *p = (char *)arena_alloc_raw(arena, arena__add(length, 1));
     if (length)
         memcpy(p, s, length);
     p[length] = 0;

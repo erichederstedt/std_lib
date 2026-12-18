@@ -22,7 +22,7 @@ Allocations come from blocks of `block_size` bytes (64 KiB if 0). An allocation 
 gets a block of its own, so that `arena_realloc` can grow it in place (big buffers, growing arrays) instead of
 copying. Memory is returned zeroed (`arena_alloc_raw` skips that) and aligned to 16 bytes.
 
-A zero `Arena` is ready to use. Allocation failures abort: callers do not check for NULL.
+A zero `Arena` is ready to use. Allocation failures and size overflows abort.
 */
 typedef struct Arena
 {
@@ -48,8 +48,11 @@ void arena_clear(Arena *arena);
 // Frees everything.
 void arena_free(Arena *arena);
 
+size_t arena__add(size_t a, size_t b);
+size_t arena__array_size(size_t count, size_t elem_size);
+
 #define ARENA_NEW(arena, T) ((T *)arena_alloc((arena), sizeof(T)))
-#define ARENA_ARRAY(arena, T, n) ((T *)arena_alloc((arena), sizeof(T) * (size_t)(n)))
+#define ARENA_ARRAY(arena, T, n) ((T *)arena_alloc((arena), arena__array_size((n), sizeof(T))))
 
 /*
 Growable arrays: a pointer, a count and a capacity, all plain variables or fields.
@@ -64,6 +67,7 @@ void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t el
 #define ARRAY_RESERVE(arena, data, cap, needed) \
     arena_grow((arena), (void **)&(data), &(cap), (needed), sizeof(*(data)))
 #define ARRAY_PUSH(arena, data, count, cap) \
-    (ARRAY_RESERVE(arena, data, cap, (count) + 1), memset(&(data)[(count)], 0, sizeof(*(data))), &(data)[(count)++])
+    (ARRAY_RESERVE(arena, data, cap, arena__add((count), 1)), \
+     memset(&(data)[(count)], 0, sizeof(*(data))), &(data)[(count)++])
 
 #endif // ARENA_H

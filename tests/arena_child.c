@@ -1,0 +1,57 @@
+#include "std_lib/arena.h"
+
+#include <signal.h>
+#include <stdlib.h>
+
+// Give abort a distinct status so an access violation cannot pass the test.
+static void aborted(int sig)
+{
+    _Exit(42);
+}
+
+int main(int argc, char **argv)
+{
+    if (argc != 2)
+        return 1;
+    signal(SIGABRT, aborted);
+#ifdef SIGABRT2
+    signal(SIGABRT2, aborted);
+#endif
+    Arena arena = {0};
+    const char *name = argv[1];
+    if (!strcmp(name, "alignment"))
+    {
+        void *first = arena_alloc_raw(&arena, SIZE_MAX);
+        return first == arena_alloc_raw(&arena, 1) ? 2 : 3;
+    }
+    else if (!strcmp(name, "header"))
+        arena_alloc_raw(&arena, SIZE_MAX - 15);
+    else if (!strcmp(name, "block"))
+    {
+        arena.block_size = SIZE_MAX;
+        arena_alloc_raw(&arena, 1);
+    }
+    else if (!strcmp(name, "realloc"))
+    {
+        void *data = arena_alloc(&arena, 1);
+        arena_realloc(&arena, data, 1, SIZE_MAX);
+    }
+    else if (!strcmp(name, "array"))
+        ARENA_ARRAY(&arena, uint32_t, SIZE_MAX / 4 + 1);
+    else if (!strcmp(name, "string"))
+        arena_strndup(&arena, "x", SIZE_MAX);
+    else if (!strcmp(name, "grow"))
+    {
+        void *data = NULL;
+        size_t cap = 0;
+        arena_grow(&arena, &data, &cap, SIZE_MAX / 4 + 1, 4);
+        return cap > arena.total / 4 ? 4 : 5;
+    }
+    else if (!strcmp(name, "double"))
+    {
+        void *data = NULL;
+        size_t cap = SIZE_MAX / 2 + 1;
+        arena_grow(&arena, &data, &cap, cap + 1, 2);
+    }
+    return 0;
+}

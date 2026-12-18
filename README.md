@@ -198,6 +198,7 @@ that way unless the compiler has structural typing.
 ```c
 #include "std_lib/map.h"
 #include "std_lib/str_map.h"
+#include <stdio.h>
 
 int main(void)
 {
@@ -212,6 +213,11 @@ int main(void)
     ids.hash = map_hash_sv; // compare views by content, not by pointer
     ids.equal = sv_eq;
     map_set(&ids, SV("ada"), 1);
+    map_set(&ids, SV("alan"), 2);
+    ++*map_get_ptr(&ids, SV("ada"));
+    printf("%d\n", map_get_or(&ids, SV("grace"), -1)); // -1
+    map_foreach(&ids, name, id)
+        printf("%.*s %d\n", SV_ARG(name), *id); // ada 2 and alan 2, in either order
 
     Str_Map counts = {.arena = &arena};
     str_map_set(&counts, SV("ada"), 3); // copies the key into the arena
@@ -219,6 +225,12 @@ int main(void)
     return 0;
 }
 ```
+
+`map_contains`, `map_get_ptr` and `map_get_or` cover the other lookups. `map_reserve(&m, n)` makes
+room for `n` keys so inserting them never grows the table. `map_foreach(&m, key, value)` visits each
+entry with a copy of the key and a pointer to the value. Its body may change values and remove the
+current key. Growth and removal move entries. [map.h](include/std_lib/map.h) lists what keeps
+pointers and iteration valid.
 
 ### UTF-8
 

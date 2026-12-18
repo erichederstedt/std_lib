@@ -82,7 +82,8 @@ $(RUN_TESTS): run-%: %
 	$<
 
 $(BUILD)/test_arena$(EXE): $(BUILD)/arena_child$(EXE)
-$(BUILD)/test_arr$(EXE) $(BUILD)/test_darr$(EXE) $(BUILD)/test_slice$(EXE): $(BUILD)/container_child$(EXE)
+$(BUILD)/test_arr$(EXE) $(BUILD)/test_darr$(EXE) $(BUILD)/test_map$(EXE) $(BUILD)/test_slice$(EXE): \
+	$(BUILD)/container_child$(EXE)
 
 $(BUILD)/%_child$(EXE): tests/%_child.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< $(LIB) -o $@

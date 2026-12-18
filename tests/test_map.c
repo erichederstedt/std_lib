@@ -1,3 +1,4 @@
+#include "std_lib/fs.h"
 #include "std_lib/map.h"
 #include "std_lib/test.h"
 
@@ -278,4 +279,215 @@ TEST_CASE(randomized)
     TEST_PASS();
 }
 
-TEST_SUITE(basic, string_keys, collisions, mixed_probes, growth, evaluate_once, boundaries, randomized)
+TEST_CASE(lookups)
+{
+    Map(int, String_View) m = map(TEST_ARENA);
+    TEST_EXPECT(!map_contains(&m, 1));
+    TEST_EXPECT(map_get_ptr(&m, 1) == NULL);
+    TEST_EXPECT_STR(map_get_or(&m, 1, SV("none")), "none");
+
+    map_set(&m, 1, SV("one"));
+    TEST_EXPECT(map_contains(&m, 1) && !map_contains(&m, 2));
+    String_View *one = map_get_ptr(&m, 1);
+    TEST_ASSERT(one != NULL);
+    TEST_EXPECT_STR(*one, "one");
+    *one = SV("uno");
+    TEST_EXPECT_STR(map_get_or(&m, 1, SV("none")), "uno");
+    TEST_EXPECT_STR(map_get_or(&m, 2, SV("none")), "none");
+    TEST_EXPECT(map_get_ptr(&m, 2) == NULL);
+
+    // Replacing a value keeps the slot.
+    map_set(&m, 1, SV("eins"));
+    TEST_EXPECT(map_get_ptr(&m, 1) == one);
+    TEST_EXPECT_STR(*one, "eins");
+    TEST_EXPECT(map_remove(&m, 1) && !map_contains(&m, 1) && map_get_ptr(&m, 1) == NULL);
+
+    // Every argument is evaluated once, including the default on a hit.
+    Map(int, int) counts[1] = {map(TEST_ARENA)};
+    int mi = 0, key = 5, defaults = 0;
+    map_set(&counts[0], 5, 50);
+    TEST_EXPECT_INT(map_get_or(&counts[mi++], key++, ++defaults), 50);
+    TEST_EXPECT(mi == 1 && key == 6 && defaults == 1);
+    TEST_EXPECT_INT(map_get_or(&counts[--mi], key++, ++defaults), 2);
+    TEST_EXPECT(mi == 0 && key == 7 && defaults == 2);
+    mi = 0;
+    key = 5;
+    int *value = map_get_ptr(&counts[mi++], key++);
+    TEST_EXPECT(value && *value == 50 && mi == 1 && key == 6);
+    mi = 0;
+    key = 5;
+    TEST_EXPECT(map_contains(&counts[mi++], key++) && mi == 1 && key == 6);
+    TEST_PASS();
+}
+
+static int run_child(const char *name)
+{
+    const char *args[] = {TEST_BUILD_DIR "/container_child", name};
+    int status = -1;
+    String_View output;
+    if (fs_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)
+        return -1;
+    return status;
+}
+
+TEST_CASE(reserve)
+{
+    Map(int, int) m = map(TEST_ARENA);
+    size_t total = TEST_ARENA->total;
+    map_reserve(&m, 0);
+    TEST_EXPECT(!m.cap && !m.hashes && TEST_ARENA->total == total);
+
+    // Three quarters of the slots can be filled.
+    map_reserve(&m, 12);
+    TEST_EXPECT_UINT(m.cap, 16);
+    map_reserve(&m, 13);
+    TEST_EXPECT_UINT(m.cap, 32);
+    map_reserve(&m, 1);
+    TEST_EXPECT_UINT(m.cap, 32);
+
+    // Reserved room absorbs insertions without moving entries.
+    map_set(&m, 0, 100);
+    int *first = map_get_ptr(&m, 0);
+    total = TEST_ARENA->total;
+    for (int i = 1; i < 24; ++i)
+        map_set(&m, i, i);
+    TEST_EXPECT(m.cap == 32 && TEST_ARENA->total == total && map_get_ptr(&m, 0) == first && *first == 100);
+    map_set(&m, 24, 24);
+    TEST_EXPECT_UINT(m.cap, 64);
+
+    // Reserving rehashes the existing entries.
+    map_reserve(&m, 1000);
+    TEST_EXPECT(m.cap == 2048 && m.count == 25);
+    for (int i = 0; i < 25; ++i)
+        TEST_EXPECT_INT(map_get_or(&m, i, -1), i ? i : 100);
+    total = TEST_ARENA->total;
+    for (int i = 25; i < 1000; ++i)
+        map_set(&m, i, i);
+    TEST_EXPECT(m.cap == 2048 && TEST_ARENA->total == total);
+
+    TEST_EXPECT_INT(run_child("map_reserve_overflow"), 42);
+    TEST_PASS();
+}
+
+typedef Map(int, int) Counts;
+
+// Each key's value is 1. Returns the number of entries visited, or -1 if one was visited twice.
+static int visit_all(const Counts *m, uint8_t *seen, int keys)
+{
+    memset(seen, 0, (size_t)keys);
+    int visited = 0;
+    map_foreach(m, key, value)
+    {
+        if (key < 0 || key >= keys || seen[key]++ || *value != key * 3)
+            return -1;
+        ++visited;
+    }
+    return visited;
+}
+
+TEST_CASE(iteration)
+{
+    enum { KEYS = 200 };
+    uint8_t seen[KEYS];
+    Counts empty = map(TEST_ARENA);
+    TEST_EXPECT_INT(visit_all(&empty, seen, KEYS), 0);
+
+    // Clusters that wrap around the end of the table, with each kind of hash.
+    uint32_t (*hashes[])(int) = {NULL, identity, low_bits, zero_hash, collide};
+    for (size_t h = 0; h < sizeof(hashes) / sizeof(*hashes); ++h)
+    {
+        Counts m = map(TEST_ARENA);
+        m.hash = hashes[h];
+        for (int i = 0; i < KEYS; ++i)
+            map_set(&m, i, i * 3);
+        TEST_EXPECTF(visit_all(&m, seen, KEYS) == KEYS, "hash %zu", h);
+        if (hashes[h] == collide)
+            TEST_EXPECT(m.hashes[m.cap - 1] && m.hashes[0]);
+
+        // Values can change in place.
+        map_foreach(&m, key, value) *value += key;
+        int sum = 0;
+        map_foreach(&m, key, value)
+        {
+            TEST_ASSERTF(*value == key * 4, "hash %zu key %d", h, key);
+            sum += key;
+        }
+        TEST_EXPECT_INT(sum, KEYS * (KEYS - 1) / 2);
+        map_foreach(&m, key, value) map_set(&m, key, key * 3);
+        TEST_EXPECTF(visit_all(&m, seen, KEYS) == KEYS, "hash %zu after map_set", h);
+
+        // break and continue.
+        int visited = 0;
+        map_foreach(&m, key, value)
+        {
+            if (++visited == 10)
+                break;
+        }
+        TEST_EXPECT_INT(visited, 10);
+        visited = 0;
+        map_foreach(&m, key, value)
+        {
+            if (key % 2)
+                continue;
+            ++visited;
+        }
+        TEST_EXPECT_INT(visited, KEYS / 2);
+
+        map_clear(&m);
+        TEST_EXPECT_INT(visit_all(&m, seen, KEYS), 0);
+    }
+    TEST_PASS();
+}
+
+TEST_CASE(remove_while_iterating)
+{
+    enum { KEYS = 300 };
+    uint8_t seen[KEYS];
+    uint32_t (*hashes[])(int) = {NULL, identity, low_bits, zero_hash, collide};
+    for (size_t h = 0; h < sizeof(hashes) / sizeof(*hashes); ++h)
+    {
+        // Remove every third key as it is visited.
+        Counts m = map(TEST_ARENA);
+        m.hash = hashes[h];
+        for (int i = 0; i < KEYS; ++i)
+            map_set(&m, i, i * 3);
+        memset(seen, 0, sizeof(seen));
+        bool repeated = false;
+        map_foreach(&m, key, value)
+        {
+            repeated |= seen[key]++ != 0;
+            if (key % 3 == 0)
+                TEST_ASSERT(map_remove(&m, key));
+        }
+        TEST_EXPECTF(!repeated, "hash %zu", h);
+        for (int i = 0; i < KEYS; ++i)
+            TEST_EXPECTF(seen[i] == 1 && map_contains(&m, i) == (i % 3 != 0), "hash %zu key %d", h, i);
+        TEST_EXPECT_INT(visit_all(&m, seen, KEYS), KEYS - KEYS / 3);
+
+        // Remove keys already visited, then empty the map from inside the loop.
+        int previous = -1;
+        map_foreach(&m, key, value)
+        {
+            if (previous >= 0)
+                TEST_ASSERT(map_remove(&m, previous));
+            previous = key;
+        }
+        TEST_ASSERT(map_remove(&m, previous));
+        TEST_EXPECTF(m.count == 0, "hash %zu", h);
+        map_foreach(&m, key, value)
+        {
+            TEST_ASSERTF(false, "visited an entry of an empty map");
+        }
+    }
+
+    // The map expression is evaluated once.
+    Counts maps[1] = {map(TEST_ARENA)};
+    map_set(&maps[0], 1, 3);
+    int mi = 0, visited = 0;
+    map_foreach(&maps[mi++], key, value) visited += key == 1 && *value == 3;
+    TEST_EXPECT(visited == 1 && mi == 1);
+    TEST_PASS();
+}
+
+TEST_SUITE(basic, string_keys, collisions, mixed_probes, growth, evaluate_once, boundaries, randomized,
+           lookups, reserve, iteration, remove_while_iterating)

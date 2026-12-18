@@ -1,4 +1,5 @@
 #include "std_lib/darr.h"
+#include "std_lib/map.h"
 #include "std_lib/slice.h"
 
 #include <signal.h>
@@ -76,6 +77,12 @@ static int run(const char *name, Arena *arena)
     }
     if (!strcmp(name, "darr_pop_unallocated"))
         return darr_pop(unallocated);
+    if (!strcmp(name, "map_reserve_overflow"))
+    {
+        Map(int, int) m = map(arena);
+        map_reserve(&m, SIZE_MAX);
+        return 0;
+    }
 #ifdef __TINYC__ // slices need structural typing
     int c[] = {1, 2, 3};
     Slice(int) s = slice_array(c);

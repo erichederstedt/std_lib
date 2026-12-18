@@ -35,11 +35,11 @@ static void move_slot(Map_Storage *dst, size_t to, const Map_Storage *src, size_
            (uint8_t *)src->values + from * src->value_size, src->value_size);
 }
 
-// Reuse cached hashes when growing and locate the pending insertion in the new table.
-Map_Storage map__grow(Arena *arena, Map_Storage old, uint32_t hash, size_t *index)
+// Move every entry into a new table of CAP slots, reusing the cached hashes.
+static Map_Storage rehash(Arena *arena, Map_Storage old, size_t cap)
 {
     Map_Storage table = old;
-    table.cap = old.cap ? arena__add(old.cap, old.cap) : 16;
+    table.cap = cap;
     size_t keys = arena__array_size(table.cap, table.key_size);
     size_t values = arena__array_size(table.cap, table.value_size);
 
@@ -51,8 +51,35 @@ Map_Storage map__grow(Arena *arena, Map_Storage old, uint32_t hash, size_t *inde
         if (old.hashes[i])
             move_slot(&table, empty_slot(&table, old.hashes[i]), &old, i);
     }
+    return table;
+}
+
+// Double the table and locate the pending insertion in it.
+Map_Storage map__grow(Arena *arena, Map_Storage old, uint32_t hash, size_t *index)
+{
+    Map_Storage table = rehash(arena, old, old.cap ? arena__add(old.cap, old.cap) : 16);
     *index = empty_slot(&table, hash);
     return table;
+}
+
+// map_set grows before an insertion that would fill more than three quarters of the table.
+Map_Storage map__reserve(Arena *arena, Map_Storage old, size_t count)
+{
+    if (count <= old.cap - old.cap / 4)
+        return old;
+    size_t cap = old.cap ? old.cap : 16;
+    while (cap - cap / 4 < count)
+        cap = arena__add(cap, cap);
+    return rehash(arena, old, cap);
+}
+
+// The load limit keeps at least a quarter of the slots free.
+size_t map__free_slot(const uint32_t *hashes, size_t cap)
+{
+    size_t i = 0;
+    while (i < cap && hashes[i])
+        ++i;
+    return i;
 }
 
 void map__erase(Map_Storage table, size_t hole)

@@ -29,7 +29,8 @@ typedef struct Arena
     Arena_Block *current; // the block small allocations come from
     Arena_Block *first;   // all blocks, linked through `next`
     size_t block_size;
-    size_t total; // bytes requested from the system
+    size_t total;  // bytes requested from the system
+    size_t blocks; // the number of blocks in `first`
 } Arena;
 
 void *arena_alloc(Arena *arena, size_t size);
@@ -42,6 +43,36 @@ void *arena_copy(Arena *arena, const void *data, size_t size);
 char *arena_strndup(Arena *arena, const char *s, size_t length); // NUL-terminated copy
 char *arena_strdup(Arena *arena, const char *s);
 char *arena_printf(Arena *arena, const char *format, ...);
+
+/*
+A mark records how full an arena is, so temporary allocations can be undone:
+
+    Arena_Mark mark = arena_mark(&arena);
+    char *line = arena_printf(&arena, "%d items", count);
+    ...
+    arena_restore(&arena, mark); // frees line, keeps everything allocated before the mark
+
+Restoring frees every block added since the mark, dedicated ones included, and reuses the space
+taken from the current block. Allocations made before the mark are untouched. Marks nest: restore
+an inner mark before its outer one, or restore the outer one alone to discard both. The same
+mark can be restored again. Restoring an inner mark after its outer one is an error, which aborts
+when the arena has since shrunk below the mark. arena_clear and arena_free invalidate every mark.
+
+Growth with arena_realloc after a mark belongs to the mark. An ordinary allocation made before
+the mark keeps its address and original size through the restore, but its grown tail or moved
+copy is freed. So a DArr or Map made before the mark must not grow while the mark is active if it
+is used after restoring. The exception is a dedicated allocation (over a quarter of a block):
+it is resized as a whole and keeps the address and size arena_realloc returned.
+*/
+typedef struct Arena_Mark
+{
+    Arena_Block *current;
+    size_t used;   // of `current`
+    size_t blocks; // in the arena
+} Arena_Mark;
+
+Arena_Mark arena_mark(Arena *arena);
+void arena_restore(Arena *arena, Arena_Mark mark);
 
 // Frees everything but the first block, which is kept for reuse.
 void arena_clear(Arena *arena);

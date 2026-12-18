@@ -69,7 +69,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ### Arenas
 
-- [ ] Add `Arena_Mark`, `arena_mark` and `arena_restore` for temporary allocations. Define how restoration interacts with dedicated blocks and reallocations. Test nested marks and preservation of earlier allocations.
+- [x] Add `Arena_Mark`, `arena_mark` and `arena_restore` for temporary allocations. Define how restoration interacts with dedicated blocks and reallocations. Test nested marks and preservation of earlier allocations.
 - [ ] Add `arena_used` and `arena_reserved`. Document how alignment and block headers affect each figure and verify the counts after growth, restoration and clearing.
 
 ### Filesystem and processes

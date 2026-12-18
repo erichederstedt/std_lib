@@ -136,6 +136,18 @@ int main(void)
 A zero `Arena` is ready to use. Allocation failures and size overflows abort. `arena_clear`
 keeps one block for reuse, and `arena_free` releases everything.
 
+For temporary allocations, `arena_mark` records the arena's state and `arena_restore` frees
+everything allocated since, keeping earlier allocations. Marks nest. An older array or map that
+grows while a mark is active loses that growth on restore. [arena.h](include/std_lib/arena.h)
+gives the exact rules.
+
+```c
+Arena_Mark mark = arena_mark(&arena);
+char *message = arena_printf(&arena, "%d files", count);
+puts(message);
+arena_restore(&arena, mark); // message is gone, earlier allocations remain
+```
+
 ### String views
 
 ```c

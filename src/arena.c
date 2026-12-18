@@ -67,6 +67,7 @@ static Arena_Block *block_new(Arena *arena, size_t size, int dedicated)
         arena->first->prev = b;
     arena->first = b;
     arena->total = total;
+    ++arena->blocks;
     return b;
 }
 
@@ -232,11 +233,13 @@ void arena_clear(Arena *arena)
     }
     arena->first = keep;
     arena->total = 0;
+    arena->blocks = 0;
     if (keep)
     {
         keep->next = keep->prev = NULL;
         keep->used = 0;
         arena->total = keep->size;
+        arena->blocks = 1;
     }
 }
 
@@ -251,4 +254,33 @@ void arena_free(Arena *arena)
     }
     arena->first = arena->current = NULL;
     arena->total = 0;
+    arena->blocks = 0;
+}
+
+Arena_Mark arena_mark(Arena *arena)
+{
+    Arena_Mark mark = {arena->current, arena->current ? arena->current->used : 0, arena->blocks};
+    return mark;
+}
+
+// Blocks are only ever added at the front of the list, and resizing a dedicated block keeps its
+// place, so the blocks added since the mark are the first `arena->blocks - mark.blocks`.
+void arena_restore(Arena *arena, Arena_Mark mark)
+{
+    if (mark.blocks > arena->blocks ||
+        (mark.blocks == arena->blocks && mark.current && mark.used > mark.current->used))
+        abort();
+    for (size_t n = arena->blocks - mark.blocks; n; --n)
+    {
+        Arena_Block *b = arena->first;
+        arena->first = b->next;
+        arena->total -= b->size;
+        free(b);
+    }
+    if (arena->first)
+        arena->first->prev = NULL;
+    arena->blocks = mark.blocks;
+    arena->current = mark.current;
+    if (mark.current)
+        mark.current->used = mark.used;
 }

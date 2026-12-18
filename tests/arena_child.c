@@ -61,6 +61,24 @@ int main(int argc, char **argv)
         size_t index;
         map__grow(&arena, table, 1, &index);
     }
+    else if (!strcmp(name, "restore_inner_after_outer"))
+    {
+        arena_alloc(&arena, 1);
+        Arena_Mark outer = arena_mark(&arena);
+        arena_alloc(&arena, 1);
+        Arena_Mark inner = arena_mark(&arena);
+        arena_restore(&arena, outer);
+        arena_restore(&arena, inner);
+    }
+    else if (!strcmp(name, "restore_newer_block"))
+    {
+        arena.block_size = 1024;
+        Arena_Mark outer = arena_mark(&arena);
+        arena_alloc(&arena, 1);
+        Arena_Mark inner = arena_mark(&arena);
+        arena_restore(&arena, outer);
+        arena_restore(&arena, inner);
+    }
     else if (!strcmp(name, "concat"))
     {
         String_View half = string_view("x", SIZE_MAX / 2 + 1);

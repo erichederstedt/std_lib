@@ -22,6 +22,7 @@ typedef enum Error
     ERR_OUT_OF_MEMORY,
     ERR_NOT_EXECUTABLE,
     ERR_IO,
+    ERR_OUT_OF_RANGE, // a value does not fit its type
     ERR_COUNT // the number of codes, not a code
 } Error;
 

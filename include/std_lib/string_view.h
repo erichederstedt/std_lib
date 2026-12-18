@@ -13,9 +13,11 @@ A non-owning view of a string. Slicing creates another view of the same buffer.
 #define STRING_VIEW_H
 
 #include <stddef.h>
+#include <stdint.h>
 #include <stdio.h>
 
 #include "arena.h"
+#include "error.h"
 
 // The bytes are read-only through a view, so views of literals are safe.
 typedef struct String_View
@@ -30,6 +32,24 @@ long long string_view_to_long_long(String_View string_view, int base);
 // Correctly rounded, ties to even. Overflow gives +-inf and underflow +-0, both setting errno to ERANGE.
 double string_view_to_double(String_View string_view);
 int string_view_is_integer(String_View sv, int base);
+
+/*
+Checked conversions. The whole view must be the number: no whitespace (trim it first) and no
+trailing input. They return ERR_OK, ERR_INVALID_ARGUMENT for malformed input or a bad base, or
+ERR_OUT_OF_RANGE for a value that does not fit. *OUT changes only on success.
+
+Integers take an optional sign (sv_parse_u64 rejects '-') and digits in BASE, 2 to 36, in either
+case. Base 0 reads a 0x, 0b or 0o prefix and is otherwise decimal, so a leading 0 is not octal.
+Bases 16, 2 and 8 also accept their prefix.
+
+Doubles take an optional sign and decimal digits with an optional '.' and exponent ("1.5e-3",
+".5", "5."), or "inf", "infinity" or "nan" in any case. Rounding is correct. A finite input that
+overflows, or that is nonzero but rounds to zero, is out of range. errno is left unchanged.
+*/
+Error sv_parse_int(String_View sv, int base, int *out);
+Error sv_parse_i64(String_View sv, int base, int64_t *out);
+Error sv_parse_u64(String_View sv, int base, uint64_t *out);
+Error sv_parse_double(String_View sv, double *out);
 
 // Helpers used by the library. A view of NULL with length 0 is the empty string.
 #define SV(literal) string_view((literal), sizeof(literal) - 1)

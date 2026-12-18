@@ -3,6 +3,7 @@
 #include "std_lib/test.h"
 
 #include <errno.h>
+#include <float.h>
 #include <limits.h>
 #include <math.h>
 #include <stdint.h>
@@ -431,5 +432,135 @@ TEST_CASE(split_once)
     TEST_PASS();
 }
 
+// Each failure leaves the output as it was.
+#define EXPECT_I64(_TEXT_, _BASE_, _RESULT_, _VALUE_)                                                       \
+    do                                                                                                      \
+    {                                                                                                       \
+        int64_t got = 77;                                                                                   \
+        Error result = sv_parse_i64(string_view_s(_TEXT_), (_BASE_), &got);                                 \
+        TEST_EXPECTF(result == (_RESULT_) && got == ((_RESULT_) == ERR_OK ? (int64_t)(_VALUE_) : 77),       \
+                     "\"%s\" base %d: result %d, value %lld", _TEXT_, _BASE_, (int)result, (long long)got); \
+    } while (0)
+
+TEST_CASE(parse_i64)
+{
+    EXPECT_I64("0", 10, ERR_OK, 0);
+    EXPECT_I64("-0", 10, ERR_OK, 0);
+    EXPECT_I64("123", 10, ERR_OK, 123);
+    EXPECT_I64("+42", 10, ERR_OK, 42);
+    EXPECT_I64("-17", 10, ERR_OK, -17);
+    EXPECT_I64("007", 10, ERR_OK, 7);
+    EXPECT_I64("9223372036854775807", 10, ERR_OK, INT64_MAX);
+    EXPECT_I64("-9223372036854775808", 10, ERR_OK, INT64_MIN);
+    EXPECT_I64("9223372036854775808", 10, ERR_OUT_OF_RANGE, 0);
+    EXPECT_I64("-9223372036854775809", 10, ERR_OUT_OF_RANGE, 0);
+    EXPECT_I64("99999999999999999999999", 10, ERR_OUT_OF_RANGE, 0);
+
+    // The whole view must be the number: no whitespace, signs alone or trailing input.
+    const char *invalid[] = {"", " 1", "1 ", "\t1", "1\n", "+", "-", "--1", "+-1", "1x", "1.0", "1_000", "0x",
+                             "99999999999999999999x", "1e3"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+        EXPECT_I64(invalid[i], 10, ERR_INVALID_ARGUMENT, 0);
+    int64_t got = 77;
+    TEST_EXPECT(sv_parse_i64(SV_NULL, 10, &got) == ERR_INVALID_ARGUMENT && got == 77);
+    TEST_EXPECT(sv_parse_i64(SV("1\0"), 10, &got) == ERR_INVALID_ARGUMENT && got == 77);
+    TEST_EXPECT(sv_parse_i64(sv_slice(SV("12x"), 0, 2), 10, &got) == ERR_OK && got == 12);
+
+    // Bases from 2 to 36. Base 0 reads a 0x, 0b or 0o prefix and is otherwise decimal.
+    EXPECT_I64("ff", 16, ERR_OK, 255);
+    EXPECT_I64("0xff", 16, ERR_OK, 255);
+    EXPECT_I64("0XfF", 0, ERR_OK, 255);
+    EXPECT_I64("-0x10", 0, ERR_OK, -16);
+    EXPECT_I64("0b101", 0, ERR_OK, 5);
+    EXPECT_I64("0B11", 2, ERR_OK, 3);
+    EXPECT_I64("0o17", 0, ERR_OK, 15);
+    EXPECT_I64("0o17", 8, ERR_OK, 15);
+    EXPECT_I64("017", 0, ERR_OK, 17);
+    EXPECT_I64("017", 8, ERR_OK, 15);
+    EXPECT_I64("0b1", 16, ERR_OK, 0xb1);
+    EXPECT_I64("zZ", 36, ERR_OK, 35 * 36 + 35);
+    EXPECT_I64("0x7fffffffffffffff", 0, ERR_OK, INT64_MAX);
+    EXPECT_I64("-0x8000000000000000", 0, ERR_OK, INT64_MIN);
+    EXPECT_I64("0x8000000000000000", 0, ERR_OUT_OF_RANGE, 0);
+    EXPECT_I64("2", 2, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("0x", 0, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("0b", 0, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("0x1", 10, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("0xg", 16, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("1", 1, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("1", 37, ERR_INVALID_ARGUMENT, 0);
+    EXPECT_I64("1", -1, ERR_INVALID_ARGUMENT, 0);
+    TEST_PASS();
+}
+
+TEST_CASE(parse_int_u64)
+{
+    int i = 77;
+    TEST_EXPECT(sv_parse_int(SV("2147483647"), 10, &i) == ERR_OK && i == INT_MAX);
+    TEST_EXPECT(sv_parse_int(SV("-2147483648"), 10, &i) == ERR_OK && i == INT_MIN);
+    i = 77;
+    TEST_EXPECT(sv_parse_int(SV("2147483648"), 10, &i) == ERR_OUT_OF_RANGE && i == 77);
+    TEST_EXPECT(sv_parse_int(SV("-2147483649"), 10, &i) == ERR_OUT_OF_RANGE && i == 77);
+    TEST_EXPECT(sv_parse_int(SV("x"), 10, &i) == ERR_INVALID_ARGUMENT && i == 77);
+    TEST_EXPECT(sv_parse_int(SV("-0x2a"), 0, &i) == ERR_OK && i == -42);
+
+    uint64_t u = 77;
+    TEST_EXPECT(sv_parse_u64(SV("18446744073709551615"), 10, &u) == ERR_OK && u == UINT64_MAX);
+    TEST_EXPECT(sv_parse_u64(SV("0xffffffffffffffff"), 0, &u) == ERR_OK && u == UINT64_MAX);
+    TEST_EXPECT(sv_parse_u64(SV("+5"), 10, &u) == ERR_OK && u == 5);
+    u = 77;
+    TEST_EXPECT(sv_parse_u64(SV("18446744073709551616"), 10, &u) == ERR_OUT_OF_RANGE && u == 77);
+    TEST_EXPECT(sv_parse_u64(SV("-1"), 10, &u) == ERR_INVALID_ARGUMENT && u == 77);
+    TEST_EXPECT(sv_parse_u64(SV("-0"), 10, &u) == ERR_INVALID_ARGUMENT && u == 77);
+    TEST_EXPECT(sv_parse_u64(SV(""), 10, &u) == ERR_INVALID_ARGUMENT && u == 77);
+    TEST_EXPECT(sv_parse_u64(SV("0"), 10, &u) == ERR_OK && u == 0);
+    TEST_PASS();
+}
+
+TEST_CASE(parse_double)
+{
+    struct { const char *text; double value; } valid[] = {
+        {"0", 0.0}, {"1.5", 1.5}, {"-0.25", -0.25}, {"+3", 3.0}, {".5", 0.5}, {"5.", 5.0}, {"1e3", 1000.0},
+        {"1E-3", 0.001}, {"2.5e+2", 250.0}, {"0e99999", 0.0}, {"1.7976931348623157e308", DBL_MAX},
+        {"4.9e-324", 4.9e-324}, {"inf", INFINITY}, {"-INFINITY", -INFINITY}, {"Infinity", INFINITY},
+    };
+    for (size_t i = 0; i < sizeof(valid) / sizeof(*valid); ++i)
+    {
+        double got = 77.0;
+        Error result = sv_parse_double(string_view_s(valid[i].text), &got);
+        TEST_EXPECTF(result == ERR_OK && got == valid[i].value, "\"%s\": result %d, value %g", valid[i].text,
+                     (int)result, got);
+    }
+    double got = 77.0;
+    TEST_EXPECT(sv_parse_double(SV("-0"), &got) == ERR_OK && got == 0.0 && signbit(got));
+    TEST_EXPECT(sv_parse_double(SV("NaN"), &got) == ERR_OK && isnan(got));
+
+    const char *invalid[] = {"", ".", "-", "+.", "e5", ".e5", "1e", "1e+", "1e-", " 1", "1 ", "1.5x", "0x10",
+                             "inf ", "infin", "infinit", "--1", "1..2", "1.2.3", "nan(1)", "1e5.5", "1,5"};
+    for (size_t i = 0; i < sizeof(invalid) / sizeof(*invalid); ++i)
+    {
+        got = 77.0;
+        Error result = sv_parse_double(string_view_s(invalid[i]), &got);
+        TEST_EXPECTF(result == ERR_INVALID_ARGUMENT && got == 77.0, "\"%s\": result %d", invalid[i], (int)result);
+    }
+    TEST_EXPECT(sv_parse_double(SV_NULL, &got) == ERR_INVALID_ARGUMENT && got == 77.0);
+    TEST_EXPECT(sv_parse_double(SV("1\0"), &got) == ERR_INVALID_ARGUMENT && got == 77.0);
+
+    // Finite input that overflows, or that is nonzero but rounds to zero, is out of range. errno is kept.
+    const char *range[] = {"1e309", "-1e309", "1e-400", "-2e-324", "1e99999999999999999999"};
+    for (size_t i = 0; i < sizeof(range) / sizeof(*range); ++i)
+    {
+        errno = EDOM;
+        got = 77.0;
+        Error result = sv_parse_double(string_view_s(range[i]), &got);
+        TEST_EXPECTF(result == ERR_OUT_OF_RANGE && got == 77.0, "\"%s\": result %d", range[i], (int)result);
+        TEST_EXPECTF(errno == EDOM, "\"%s\": errno %d", range[i], errno);
+    }
+    errno = EDOM;
+    TEST_EXPECT(sv_parse_double(SV("2.5"), &got) == ERR_OK && got == 2.5 && errno == EDOM);
+    TEST_PASS();
+}
+
 TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits, concat,
-           to_cstr, trim_sides, chop, chop_by_delim, split_once DOUBLE_MATCHES_STRTOD)
+           to_cstr, trim_sides, chop, chop_by_delim, split_once, parse_i64, parse_int_u64, parse_double
+               DOUBLE_MATCHES_STRTOD)

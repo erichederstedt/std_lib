@@ -526,6 +526,139 @@ int string_view_is_integer(String_View sv, int base)
     return found_digit && (s == end);
 }
 
+// Reads [sign][prefix]digits filling the whole view. The magnitude may not exceed POSITIVE, or
+// NEGATIVE after a minus sign. A NEGATIVE of 0 rejects the minus sign.
+static Error parse_integer(String_View sv, int base, uint64_t positive, uint64_t negative, int *minus,
+                           uint64_t *magnitude)
+{
+    if ((base != 0 && (base < 2 || base > 36)) || !sv.length)
+        return ERR_INVALID_ARGUMENT;
+    const char *s = sv.buffer, *end = s + sv.length;
+    int neg = 0;
+    if (*s == '+' || *s == '-')
+        neg = *s++ == '-';
+    if (neg && !negative)
+        return ERR_INVALID_ARGUMENT;
+    if (end - s >= 2 && s[0] == '0')
+    {
+        char p = s[1];
+        int prefix = (p == 'x' || p == 'X') ? 16 : (p == 'b' || p == 'B') ? 2 : (p == 'o' || p == 'O') ? 8 : 0;
+        if (prefix && (base == 0 || base == prefix))
+        {
+            base = prefix;
+            s += 2;
+        }
+    }
+    if (base == 0)
+        base = 10;
+    if (s >= end)
+        return ERR_INVALID_ARGUMENT;
+
+    // Keep scanning after an overflow, since malformed input takes precedence.
+    uint64_t limit = neg ? negative : positive, acc = 0;
+    int overflow = 0;
+    for (; s < end; ++s)
+    {
+        int c = *s, digit;
+        if (ISDIGIT(c))
+            digit = c - '0';
+        else if (ISALPHA(c))
+            digit = (ISUPPER(c) ? c - 'A' : c - 'a') + 10;
+        else
+            return ERR_INVALID_ARGUMENT;
+        if (digit >= base)
+            return ERR_INVALID_ARGUMENT;
+        if (overflow || (uint64_t)digit > limit || acc > (limit - (uint64_t)digit) / (uint64_t)base)
+            overflow = 1;
+        else
+            acc = acc * (uint64_t)base + (uint64_t)digit;
+    }
+    if (overflow)
+        return ERR_OUT_OF_RANGE;
+    *minus = neg;
+    *magnitude = acc;
+    return ERR_OK;
+}
+
+Error sv_parse_i64(String_View sv, int base, int64_t *out)
+{
+    int minus;
+    uint64_t magnitude;
+    Error error = parse_integer(sv, base, INT64_MAX, (uint64_t)INT64_MAX + 1, &minus, &magnitude);
+    if (error == ERR_OK)
+        *out = !minus ? (int64_t)magnitude : magnitude > INT64_MAX ? INT64_MIN : -(int64_t)magnitude;
+    return error;
+}
+
+Error sv_parse_int(String_View sv, int base, int *out)
+{
+    int minus;
+    uint64_t magnitude;
+    Error error = parse_integer(sv, base, INT_MAX, (uint64_t)INT_MAX + 1, &minus, &magnitude);
+    if (error == ERR_OK)
+        *out = (int)(minus ? -(int64_t)magnitude : (int64_t)magnitude);
+    return error;
+}
+
+Error sv_parse_u64(String_View sv, int base, uint64_t *out)
+{
+    int minus;
+    uint64_t magnitude;
+    Error error = parse_integer(sv, base, UINT64_MAX, 0, &minus, &magnitude);
+    if (error == ERR_OK)
+        *out = magnitude;
+    return error;
+}
+
+// True if [s, end) is WORD, ignoring ASCII case.
+static int is_word(const char *s, const char *end, const char *word)
+{
+    size_t length = strlen(word);
+    return (size_t)(end - s) == length && sv_eq_fold(string_view(s, length), string_view(word, length));
+}
+
+Error sv_parse_double(String_View sv, double *out)
+{
+    if (!sv.length)
+        return ERR_INVALID_ARGUMENT;
+    const char *p = sv.buffer, *end = p + sv.length;
+    if (*p == '+' || *p == '-')
+        ++p;
+    if (!is_word(p, end, "inf") && !is_word(p, end, "infinity") && !is_word(p, end, "nan"))
+    {
+        size_t digits = 0;
+        for (; p < end && ISDIGIT(*p); ++p)
+            ++digits;
+        if (p < end && *p == '.')
+            for (++p; p < end && ISDIGIT(*p); ++p)
+                ++digits;
+        if (!digits)
+            return ERR_INVALID_ARGUMENT;
+        if (p < end && (*p == 'e' || *p == 'E'))
+        {
+            if (++p < end && (*p == '+' || *p == '-'))
+                ++p;
+            if (p >= end || !ISDIGIT(*p))
+                return ERR_INVALID_ARGUMENT;
+            while (p < end && ISDIGIT(*p))
+                ++p;
+        }
+        if (p != end)
+            return ERR_INVALID_ARGUMENT;
+    }
+
+    // The view is now exactly what string_view_to_double reads, and only a range error sets errno.
+    int saved = errno;
+    errno = 0;
+    double value = string_view_to_double(sv);
+    int range = errno == ERANGE;
+    errno = saved;
+    if (range)
+        return ERR_OUT_OF_RANGE;
+    *out = value;
+    return ERR_OK;
+}
+
 String_View sv_concat_n(Arena *arena, const String_View *parts, size_t count)
 {
     // Check the whole length, terminator included, before copying anything.

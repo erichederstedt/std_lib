@@ -113,7 +113,7 @@ Each header begins with a usage example. In brief:
 | `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |
 | `fs.h` | Whole-file reads and writes, memory mapping, directories, path helpers, running programs and environment variables. |
-| `error.h` | `Error`, the result codes returned by `fs.h`, and `error_string` to describe one. |
+| `error.h` | `Error`, the result codes returned by `fs.h` and the `sv_parse_*` functions, and `error_string` to describe one. |
 | `test.h` | The test framework used by `tests/`. |
 
 ### Arenas
@@ -148,7 +148,10 @@ int main(void)
         return 1;
     key = sv_trim_right(key);
     value = sv_trim_left(value);
-    printf(SV_FMT " is %lld\n", SV_ARG(key), string_view_to_long_long(value, 10));
+    int width;
+    if (sv_parse_int(value, 10, &width) != ERR_OK) // rejects "", "64x" and out-of-range values
+        return 1;
+    printf(SV_FMT " is %d\n", SV_ARG(key), width);
     sv_fputs(value, stdout); // writes every byte, including embedded NULs
     putchar('\n');
 
@@ -161,8 +164,14 @@ int main(void)
 ```
 
 `SV_ARG` evaluates its argument twice, so pass it a variable. `sv_fputs` evaluates its view once.
-`string_view_to_double` is correctly rounded. `sv_concat` copies any number of views into one
-allocation from the arena, and `sv_to_cstr` copies one view into a writable C string.
+`sv_parse_int`, `sv_parse_i64`, `sv_parse_u64` and `sv_parse_double` require the whole view to be
+the number and report malformed input and overflow separately, leaving the output unchanged on
+failure. The older `string_view_to_long_long` and `string_view_to_double` work like `strtoll` and
+`strtod`, skipping leading whitespace and ignoring trailing input. Both double parsers are
+correctly rounded.
+
+`sv_concat` copies any number of views into one allocation from the arena, and `sv_to_cstr`
+copies one view into a writable C string.
 
 For tokenizing, `sv_chop_left`, `sv_chop_right` and `sv_chop_by_delim` remove a prefix, suffix or
 delimited token from a view and return it. `sv_split_once` splits around a delimiter and reports

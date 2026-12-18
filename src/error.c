@@ -19,6 +19,7 @@ static const char *const messages[] = {
     [ERR_OUT_OF_MEMORY] = "out of memory",
     [ERR_NOT_EXECUTABLE] = "not executable",
     [ERR_IO] = "input/output error",
+    [ERR_OUT_OF_RANGE] = "out of range",
 };
 
 // A new code needs a message here.

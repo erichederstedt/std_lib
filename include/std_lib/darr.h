@@ -57,11 +57,11 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
 #define darr_reserve(A, N)                                                           \
     ({                                                                               \
         __typeof__(&(A)) darr__r = &(A);                                             \
-        size_t darr__n = (N);                                                        \
-        if (darr__r->arena && darr__n > darr__r->cap)                                \
-            darr__r->data = arena__try_grow(darr__r->arena, darr__r->data,           \
-                &darr__r->cap, darr__n, sizeof(*darr__r->data));                     \
-        darr__n <= darr__r->cap;                                                     \
+        size_t darr__need = (N);                                                     \
+        if (darr__r->arena && darr__need > darr__r->cap)                             \
+            darr__r->data = arena__try_grow(darr__r->arena, darr__r->data,        \
+                &darr__r->cap, darr__need, sizeof(*darr__r->data));                  \
+        darr__need <= darr__r->cap;                                                  \
     })
 
 // Copy the value before growing, since it may refer to an element of this array.
@@ -101,20 +101,20 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
     ({                                                                                            \
         __typeof__(&(A)) darr__a = &(A);                                                          \
         const __typeof__(*darr__a->data) *darr__p = (P);                                          \
-        size_t darr__n = (N);                                                                     \
+        size_t darr__count = (N);                                                                     \
         /* Remember where a source inside the array is, to find it again after growth. */         \
         uintptr_t darr__from = (uintptr_t)darr__p, darr__start = (uintptr_t)darr__a->data;        \
         bool darr__inside = darr__a->data && darr__from >= darr__start &&                         \
                             darr__from < (uintptr_t)(darr__a->data + darr__a->cap);               \
         size_t darr__offset = darr__inside ? (size_t)(darr__p - darr__a->data) : 0;               \
-        bool darr__ok = darr__n <= SIZE_MAX - darr__a->length &&                                  \
-                        darr_reserve(*darr__a, darr__a->length + darr__n);                        \
-        if (darr__ok && darr__n)                                                                  \
+        bool darr__ok = darr__count <= SIZE_MAX - darr__a->length &&                                  \
+                        darr_reserve(*darr__a, darr__a->length + darr__count);                        \
+        if (darr__ok && darr__count)                                                                  \
         {                                                                                         \
             if (darr__inside)                                                                     \
                 darr__p = darr__a->data + darr__offset;                                           \
-            memmove(darr__a->data + darr__a->length, darr__p, darr__n * sizeof(*darr__a->data));  \
-            darr__a->length += darr__n;                                                           \
+            memmove(darr__a->data + darr__a->length, darr__p, darr__count * sizeof(*darr__a->data));  \
+            darr__a->length += darr__count;                                                           \
         }                                                                                         \
         darr__ok;                                                                                 \
     })

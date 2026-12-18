@@ -62,15 +62,33 @@ static Test_State test__state;
 #define TEST_RESULT_FAIL -1
 #define TEST_RESULT_SKIP 1
 
-static void test__report(const char *file, unsigned line, const char *fmt, ...)
+static inline void test__vreport(const char *file, unsigned line, const char *fmt, va_list args)
 {
-    va_list args;
     test__state.failed = 1;
     fprintf(stderr, "  FAIL %s (%s:%u): ", test__state.name, file, line);
-    va_start(args, fmt);
     vfprintf(stderr, fmt, args);
-    va_end(args);
     fputc('\n', stderr);
+}
+
+static inline void test__report(const char *file, unsigned line, const char *fmt, ...)
+{
+    va_list args;
+    va_start(args, fmt);
+    test__vreport(file, line, fmt, args);
+    va_end(args);
+}
+
+// Reports the message when `ok` is false; returns `ok`. A call, so an unused result never warns.
+static inline int test__expect(int ok, const char *file, unsigned line, const char *fmt, ...)
+{
+    if (!ok)
+    {
+        va_list args;
+        va_start(args, fmt);
+        test__vreport(file, line, fmt, args);
+        va_end(args);
+    }
+    return ok;
 }
 
 #define TEST_CASE(_NAME_) static int _NAME_(void)
@@ -98,12 +116,12 @@ static void test__report(const char *file, unsigned line, const char *fmt, ...)
 
 // Records a failure and carries on. An expression: true when the condition held.
 #define TEST_EXPECT(_CONDITION_) \
-    ((_CONDITION_) ? 1 : (test__report(__FILE__, __LINE__, "%s", #_CONDITION_), 0))
+    test__expect((_CONDITION_) ? 1 : 0, __FILE__, __LINE__, "%s", #_CONDITION_)
 
 #define TEST_EXPECTF(_CONDITION_, ...) \
-    ((_CONDITION_) ? 1 : (test__report(__FILE__, __LINE__, __VA_ARGS__), 0))
+    test__expect((_CONDITION_) ? 1 : 0, __FILE__, __LINE__, __VA_ARGS__)
 
-static int test__expect_int(long long actual, long long expected, const char *expr, const char *file, unsigned line)
+static inline int test__expect_int(long long actual, long long expected, const char *expr, const char *file, unsigned line)
 {
     if (actual == expected)
         return 1;
@@ -111,7 +129,7 @@ static int test__expect_int(long long actual, long long expected, const char *ex
     return 0;
 }
 
-static int test__expect_uint(unsigned long long actual, unsigned long long expected, const char *expr, const char *file, unsigned line)
+static inline int test__expect_uint(unsigned long long actual, unsigned long long expected, const char *expr, const char *file, unsigned line)
 {
     if (actual == expected)
         return 1;
@@ -119,7 +137,7 @@ static int test__expect_uint(unsigned long long actual, unsigned long long expec
     return 0;
 }
 
-static int test__expect_double(double actual, double expected, const char *expr, const char *file, unsigned line)
+static inline int test__expect_double(double actual, double expected, const char *expr, const char *file, unsigned line)
 {
     if (actual == expected)
         return 1;
@@ -127,7 +145,7 @@ static int test__expect_double(double actual, double expected, const char *expr,
     return 0;
 }
 
-static int test__expect_sv(String_View actual, String_View expected, const char *expr, const char *file, unsigned line)
+static inline int test__expect_sv(String_View actual, String_View expected, const char *expr, const char *file, unsigned line)
 {
     if (sv_eq(actual, expected))
         return 1;
@@ -160,13 +178,13 @@ static int test__expect_sv(String_View actual, String_View expected, const char 
 
 typedef int (*Test_Fn)(void);
 
-static int test__is_separator(char c)
+static inline int test__is_separator(char c)
 {
     return c == ' ' || c == ',' || c == '\t' || c == '\n' || c == '\r';
 }
 
 // Whether `name` is one of the stringified test names ("test_a, test_b").
-static int test__has_name(const char *names, const char *name)
+static inline int test__has_name(const char *names, const char *name)
 {
     size_t length = strlen(name);
     for (const char *p = names;;)
@@ -184,7 +202,7 @@ static int test__has_name(const char *names, const char *name)
 }
 
 // Runs the tests; `names` is the stringified list of their names ("test_a, test_b").
-static int test__run(Test_Fn const *tests, size_t count, const char *names, int argc, char **argv)
+static inline int test__run(Test_Fn const *tests, size_t count, const char *names, int argc, char **argv)
 {
     int passed = 0, failed = 0, skipped = 0, unknown = 0;
     for (int a = 1; a < argc; a++)

@@ -16,7 +16,7 @@ static int decodes_as(const char *s, size_t n, uint32_t rune, size_t length, con
     decodes_as((_S_), sizeof(_S_) - 1, (_RUNE_), (_LENGTH_), __FILE__, __LINE__)
 // A malformed sequence: one error byte, and the string is invalid.
 #define EXPECT_MALFORMED(_S_) \
-    (EXPECT_DECODE(_S_, UTF8_RUNE_ERROR, 1) && TEST_EXPECT(!utf8_valid((_S_), sizeof(_S_) - 1)))
+    (void)(EXPECT_DECODE(_S_, UTF8_RUNE_ERROR, 1) && TEST_EXPECT(!utf8_valid((_S_), sizeof(_S_) - 1)))
 
 TEST_CASE(round_trip)
 {

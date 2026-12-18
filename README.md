@@ -183,6 +183,11 @@ int main(void)
 `arr_get` and `darr_get` abort on an index outside `[0, length)`, even in release builds. `arr_pop`
 aborts on an empty array. `arr_pop(a, &out)` returns false instead.
 
+Both array types also have `first`, `last`, `insert`, `remove` (keeping order), `swap_remove`,
+`append`, `reverse`, `sort`, `index_of` and `contains`, as `arr_*` and `darr_*`. Comparison and
+equality functions take elements by value, `int compare(T a, T b)` and `int equal(T a, T b)`, so
+`sv_compare` and `sv_eq` work directly on arrays of views.
+
 ### Maps
 
 ```c

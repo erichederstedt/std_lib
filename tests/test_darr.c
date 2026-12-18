@@ -287,5 +287,42 @@ TEST_CASE(append)
     TEST_PASS();
 }
 
+static int compare_int(int a, int b)
+{
+    return (a > b) - (a < b);
+}
+
+TEST_CASE(reverse_sort_find)
+{
+    DArr(int) a = darr(TEST_ARENA);
+    darr_reverse(a);
+    darr_sort(a, compare_int);
+    TEST_EXPECT(!darr_contains(a, 1, NULL));
+
+    uint64_t seed = 0xab;
+    for (int i = 0; i < 5000; ++i)
+        TEST_ASSERT(darr_push(a, (int)(next_random(&seed) % 1000)));
+    darr_sort(a, compare_int);
+    int ordered = 1;
+    for (size_t i = 1; i < a.length; ++i)
+        ordered &= darr_get(a, i - 1) <= darr_get(a, i);
+    TEST_EXPECT(ordered);
+    int first = darr_first(a), last = darr_last(a);
+    darr_reverse(a);
+    TEST_EXPECT(darr_first(a) == last && darr_last(a) == first);
+
+    darr_clear(a);
+    TEST_ASSERT(darr_push(a, 4) && darr_push(a, 2) && darr_push(a, 9));
+    TEST_EXPECT_INT(darr_index_of(a, 9, NULL), 2);
+    TEST_EXPECT(darr_contains(a, 2, NULL) && !darr_contains(a, 3, NULL));
+
+    DArr(String_View) words = darr(TEST_ARENA);
+    TEST_ASSERT(darr_push(words, SV("b")) && darr_push(words, SV("a")));
+    darr_sort(words, sv_compare);
+    TEST_EXPECT_STR(darr_first(words), "a");
+    TEST_EXPECT(darr_contains(words, SV("b"), sv_eq));
+    TEST_PASS();
+}
+
 TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized, edit,
-           insert_from_self, append)
+           insert_from_self, append, reverse_sort_find)

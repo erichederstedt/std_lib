@@ -169,4 +169,83 @@ static inline void arr__close(void *data, size_t length, size_t index, size_t si
         arr__ok;                                                                             \
     })
 
+/*
+Helpers that compare elements take the elements by value, like Map's callbacks:
+
+    int compare(T a, T b); // negative, zero or positive, like strcmp
+    int equal(T a, T b);   // nonzero when equal
+
+so sv_compare and sv_eq work as they are for arrays of String_View. Passing NULL for `equal`
+compares the bytes of the elements, padding included.
+*/
+
+#define arr__swap(X, Y)                       \
+    do                                        \
+    {                                         \
+        __typeof__(X) arr__t = (X);           \
+        (X) = (Y);                            \
+        (Y) = arr__t;                         \
+    } while (0)
+
+#define arr_reverse(A)                                                     \
+    do                                                                     \
+    {                                                                      \
+        __typeof__(&(A)) arr__r = &(A);                                    \
+        for (size_t arr__lo = 0, arr__hi = arr__r->length; arr__lo + 1 < arr__hi; ++arr__lo) \
+        {                                                                  \
+            --arr__hi;                                                     \
+            arr__swap(arr__r->data[arr__lo], arr__r->data[arr__hi]);       \
+        }                                                                  \
+    } while (0)
+
+// Sorts in place with heapsort: O(n log n) and no allocation, but equal elements may change order.
+#define arr_sort(A, COMPARE)                                                                         \
+    do                                                                                               \
+    {                                                                                                \
+        __typeof__(&(A)) arr__s = &(A);                                                              \
+        int (*arr__cmp)(__typeof__(arr__s->data[0]), __typeof__(arr__s->data[0])) = (COMPARE);       \
+        __typeof__(&arr__s->data[0]) arr__d = arr__s->data;                                          \
+        size_t arr__start = arr__s->length / 2, arr__end = arr__s->length;                           \
+        while (arr__end > 1)                                                                         \
+        {                                                                                            \
+            if (arr__start > 0)                                                                      \
+                --arr__start; /* build the heap */                                                   \
+            else                                                                                     \
+            {                                                                                        \
+                --arr__end; /* move the largest element to the end */                                \
+                arr__swap(arr__d[0], arr__d[arr__end]);                                              \
+            }                                                                                        \
+            for (size_t arr__root = arr__start, arr__child; (arr__child = 2 * arr__root + 1) < arr__end;) \
+            {                                                                                        \
+                if (arr__child + 1 < arr__end && arr__cmp(arr__d[arr__child], arr__d[arr__child + 1]) < 0) \
+                    ++arr__child;                                                                    \
+                if (arr__cmp(arr__d[arr__root], arr__d[arr__child]) >= 0)                            \
+                    break;                                                                           \
+                arr__swap(arr__d[arr__root], arr__d[arr__child]);                                    \
+                arr__root = arr__child;                                                              \
+            }                                                                                        \
+        }                                                                                            \
+    } while (0)
+
+// The index of the first element equal to V, or -1.
+#define arr_index_of(A, V, EQUAL)                                                                     \
+    ({                                                                                                \
+        __typeof__(&(A)) arr__f = &(A);                                                               \
+        __typeof__(arr__f->data[0]) arr__want = (V);                                                  \
+        int (*arr__eq)(__typeof__(arr__f->data[0]), __typeof__(arr__f->data[0])) = (EQUAL);           \
+        long long arr__found = -1;                                                                    \
+        for (size_t arr__k = 0; arr__k < arr__f->length; ++arr__k)                                    \
+        {                                                                                             \
+            if (arr__eq ? arr__eq(arr__f->data[arr__k], arr__want)                                    \
+                        : memcmp(&arr__f->data[arr__k], &arr__want, sizeof(arr__want)) == 0)          \
+            {                                                                                         \
+                arr__found = (long long)arr__k;                                                       \
+                break;                                                                                \
+            }                                                                                         \
+        }                                                                                             \
+        arr__found;                                                                                   \
+    })
+
+#define arr_contains(A, V, EQUAL) (arr_index_of(A, V, EQUAL) >= 0)
+
 #endif // ARR_H

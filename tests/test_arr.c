@@ -262,5 +262,88 @@ TEST_CASE(append)
     TEST_PASS();
 }
 
+static int compare_int(int a, int b)
+{
+    return (a > b) - (a < b);
+}
+
+static int same_parity(int a, int b)
+{
+    return (a & 1) == (b & 1);
+}
+
+TEST_CASE(reverse)
+{
+    Arr(int, 5) a = {0};
+    arr_reverse(a);
+    TEST_EXPECT(arr_empty(a));
+    TEST_ASSERT(arr_push(a, 1));
+    arr_reverse(a);
+    TEST_EXPECT_INT(arr_get(a, 0), 1);
+    TEST_ASSERT(arr_push(a, 2) && arr_push(a, 3) && arr_push(a, 4));
+    arr_reverse(a);
+    TEST_EXPECT(a.data[0] == 4 && a.data[1] == 3 && a.data[2] == 2 && a.data[3] == 1);
+    TEST_ASSERT(arr_push(a, 0));
+    arr_reverse(a);
+    TEST_EXPECT(a.data[0] == 0 && a.data[2] == 2 && a.data[4] == 4);
+    TEST_PASS();
+}
+
+TEST_CASE(sort)
+{
+    Arr(int, 64) a = {0};
+    arr_sort(a, compare_int);
+    TEST_ASSERT(arr_push(a, 5));
+    arr_sort(a, compare_int);
+    TEST_EXPECT_INT(arr_get(a, 0), 5);
+
+    // Random values with duplicates come out ordered, with the same elements.
+    uint64_t seed = 0x50f7;
+    int counts[16] = {0};
+    arr_clear(a);
+    while (!arr_full(a))
+    {
+        int value = (int)(next_random(&seed) % 16) - 8;
+        counts[value + 8]++;
+        TEST_ASSERT(arr_push(a, value));
+    }
+    arr_sort(a, compare_int);
+    for (size_t i = 0; i < a.length; ++i)
+    {
+        if (i)
+            TEST_ASSERTF(a.data[i - 1] <= a.data[i], "unordered at %zu", i);
+        counts[a.data[i] + 8]--;
+    }
+    for (int i = 0; i < 16; ++i)
+        TEST_EXPECTF(counts[i] == 0, "count of %d changed", i - 8);
+
+    // Views sort by content with sv_compare.
+    Arr(String_View, 4) words = {{SV("pear"), SV("apple"), SV("fig"), SV("apple")}, 4};
+    arr_sort(words, sv_compare);
+    TEST_EXPECT_STR(words.data[0], "apple");
+    TEST_EXPECT_STR(words.data[1], "apple");
+    TEST_EXPECT_STR(words.data[2], "fig");
+    TEST_EXPECT_STR(words.data[3], "pear");
+    TEST_PASS();
+}
+
+TEST_CASE(membership)
+{
+    Arr(int, 4) a = {{3, 8, 5, 8}, 4};
+    TEST_EXPECT_INT(arr_index_of(a, 8, NULL), 1); // the first match
+    TEST_EXPECT_INT(arr_index_of(a, 7, NULL), -1);
+    TEST_EXPECT(arr_contains(a, 5, NULL) && !arr_contains(a, 4, NULL));
+    TEST_EXPECT_INT(arr_index_of(a, 10, same_parity), 1);
+    a.length = 0;
+    TEST_EXPECT(!arr_contains(a, 3, NULL));
+
+    // Equal content in a different buffer needs sv_eq.
+    char buffer[] = "fig";
+    Arr(String_View, 2) words = {{SV("pear"), SV("fig")}, 2};
+    TEST_EXPECT_INT(arr_index_of(words, string_view_s(buffer), sv_eq), 1);
+    TEST_EXPECT(!arr_contains(words, SV("figs"), sv_eq));
+    TEST_PASS();
+}
+
 TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first, boundaries, randomized,
-           first_last, insert, removal, append)
+           first_last, insert, removal, append, reverse, sort, membership)

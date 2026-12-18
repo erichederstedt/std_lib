@@ -44,6 +44,10 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
 #define darr_last(A) arr_last(A)
 #define darr_remove(A, I) arr_remove(A, I)
 #define darr_swap_remove(A, I) arr_swap_remove(A, I)
+#define darr_reverse(A) arr_reverse(A)
+#define darr_sort(A, COMPARE) arr_sort(A, COMPARE)
+#define darr_index_of(A, V, EQUAL) arr_index_of(A, V, EQUAL)
+#define darr_contains(A, V, EQUAL) arr_contains(A, V, EQUAL)
 
 // True when the next push needs to grow the buffer, including before the first allocation.
 #define darr_full(A)                     \

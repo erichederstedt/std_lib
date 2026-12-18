@@ -105,20 +105,24 @@ storage for reuse. Clearing or freeing the arena invalidates the array.
     ({                                                                                            \
         __typeof__(&(A)) darr__a = &(A);                                                          \
         const __typeof__(*darr__a->data) *darr__p = (P);                                          \
-        size_t darr__count = (N);                                                                     \
+        size_t darr__count = (N);                                                                 \
         /* Remember where a source inside the array is, to find it again after growth. */         \
         uintptr_t darr__from = (uintptr_t)darr__p, darr__start = (uintptr_t)darr__a->data;        \
         bool darr__inside = darr__a->data && darr__from >= darr__start &&                         \
                             darr__from < (uintptr_t)(darr__a->data + darr__a->cap);               \
         size_t darr__offset = darr__inside ? (size_t)(darr__p - darr__a->data) : 0;               \
-        bool darr__ok = darr__count <= SIZE_MAX - darr__a->length &&                                  \
-                        darr_reserve(*darr__a, darr__a->length + darr__count);                        \
-        if (darr__ok && darr__count)                                                                  \
+        /* No object exceeds PTRDIFF_MAX bytes. The bound also shows compilers the copy fits. */  \
+        size_t darr__max = (size_t)PTRDIFF_MAX / sizeof(*darr__a->data);                          \
+        bool darr__ok = darr__a->length <= darr__max &&                                           \
+                        darr__count <= darr__max - darr__a->length &&                             \
+                        darr_reserve(*darr__a, darr__a->length + darr__count);                    \
+        if (darr__ok && darr__count)                                                              \
         {                                                                                         \
             if (darr__inside)                                                                     \
                 darr__p = darr__a->data + darr__offset;                                           \
-            memmove(darr__a->data + darr__a->length, darr__p, darr__count * sizeof(*darr__a->data));  \
-            darr__a->length += darr__count;                                                           \
+            memmove(darr__a->data + darr__a->length, darr__p,                                     \
+                    darr__count * sizeof(*darr__a->data));                                        \
+            darr__a->length += darr__count;                                                       \
         }                                                                                         \
         darr__ok;                                                                                 \
     })

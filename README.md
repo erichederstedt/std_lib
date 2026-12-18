@@ -331,6 +331,9 @@ rename, so a failed or interrupted write leaves the old contents in place. `fs_c
 keeping roots such as `/`, `C:\` and `\\server\share`. `fs_absolute` resolves a path against
 `fs_cwd`, the current directory.
 
+`process_run` captures output until every process sharing it has closed it, so a background process
+started by the program, still holding its output, is waited for. `fs_run` remains as the old name.
+
 ## Ownership and lifetimes
 
 - **Arenas own memory.** Everything allocated from an arena, including strings returned by `fs.h`

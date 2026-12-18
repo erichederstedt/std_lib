@@ -78,4 +78,4 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 - [x] Run the [shared filesystem tests](tests/test_fs.c) with the modified TCC on Windows and Linux (Debian WSL).
 - [x] Add `fs_copy_file`, `fs_move`, `fs_append_file` and `fs_write_file_atomic`. Test overwrite behavior and preservation of the original file on failed atomic writes.
 - [x] Add `fs_cwd`, `fs_absolute` and `fs_normalize`. Cover Linux roots and literal backslashes, Windows drive roots and UNC paths.
-- [ ] Review moving `fs_run` to `process.h`. Define when capture finishes if descendants inherit the output pipe, and test that behavior alongside launch failures and nonzero exit codes.
+- [x] Review moving `fs_run` to `process.h`. Define when capture finishes if descendants inherit the output pipe, and test that behavior alongside launch failures and nonzero exit codes.

@@ -6,6 +6,7 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #ifdef _WIN32
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -110,4 +111,36 @@ TEST_CASE(run_errors)
     TEST_PASS();
 }
 
-TEST_SUITE(run, run_errors)
+// Capture ends when every process holding the output has closed it, not when the program exits.
+TEST_CASE(descendants)
+{
+    int status = -1;
+    String_View output;
+#ifdef _WIN32
+    const char *inherit[] = {TEST_BUILD_DIR "/process_child.exe", "spawn"};
+    const char *detach[] = {TEST_BUILD_DIR "/process_child.exe", "detach"};
+#else
+    const char *inherit[] = {"sh", "-c", "(sleep 1; printf late) & printf early; exit 5"};
+    const char *detach[] = {"sh", "-c", "sleep 5 >/dev/null 2>&1 & printf done"};
+#endif
+    int count = (int)(sizeof(inherit) / sizeof(*inherit));
+
+    // A descendant that inherited the output is waited for, and its output is kept. The exit code
+    // is still the program's own.
+    TEST_ASSERT(process_run(TEST_ARENA, inherit, count, NULL, &status, &output) == ERR_OK);
+    TEST_EXPECT_INT(status, 5);
+    TEST_EXPECT_STR(output, "earlylate");
+
+    // One that does not hold the output is not waited for, with or without capture.
+    time_t start = time(NULL);
+    status = -1;
+    TEST_ASSERT(process_run(TEST_ARENA, detach, count, NULL, &status, &output) == ERR_OK);
+    TEST_EXPECT(status == 0 && sv_eq_c(output, "done"));
+    status = -1;
+    TEST_ASSERT(process_run(NULL, detach, count, NULL, &status, NULL) == ERR_OK);
+    TEST_EXPECT_INT(status, 0);
+    TEST_EXPECTF(time(NULL) - start < 4, "waited %lld seconds for detached processes", (long long)(time(NULL) - start));
+    TEST_PASS();
+}
+
+TEST_SUITE(run, run_errors, descendants)

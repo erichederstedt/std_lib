@@ -1,8 +1,12 @@
 CC := tcc
+# Another directory keeps builds with other compilers or flags apart.
+BUILD ?= build
 CPPFLAGS += -Iinclude -Iinclude/std_lib
 CFLAGS ?= -Wall
 # Each target records the project headers it includes in a .d file next to it.
 DEPFLAGS = -MMD -MP -MF $(basename $@).d
+# Tests look for helper programs in the build directory.
+TEST_FLAGS = -DTEST_BUILD_DIR=\"$(BUILD)\"
 
 ifeq ($(OS),Windows_NT)
 SHELL := cmd.exe
@@ -12,22 +16,22 @@ else
 PLATFORM := linux
 endif
 
-LIB := build/libstd_lib.a
+LIB := $(BUILD)/libstd_lib.a
 SOURCES := $(filter-out src/fs_linux.c src/fs_windows.c,$(wildcard src/*.c)) src/fs_$(PLATFORM).c
-OBJECTS := $(patsubst src/%.c,build/%.o,$(SOURCES))
-TESTS := $(patsubst tests/%.c,build/%$(EXE),$(wildcard tests/test_*.c))
+OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
+TESTS := $(patsubst tests/%.c,$(BUILD)/%$(EXE),$(wildcard tests/test_*.c))
 # Helper programs that tests run in a subprocess, for example to observe an abort.
-CHILDREN := $(patsubst tests/%.c,build/%$(EXE),$(wildcard tests/*_child.c))
+CHILDREN := $(patsubst tests/%.c,$(BUILD)/%$(EXE),$(wildcard tests/*_child.c))
 RUN_TESTS := $(addprefix run-,$(TESTS))
 
 .PHONY: all test clean $(RUN_TESTS)
 all: $(LIB)
 
 ifeq ($(OS),Windows_NT)
-build/test_fs.exe: build/fs_child.exe
+$(BUILD)/test_fs.exe: $(BUILD)/fs_child.exe
 
-build/fs_child.exe: tests/fs_child.c | build
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $< -o $@
+$(BUILD)/fs_child.exe: tests/fs_child.c | $(BUILD)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< -o $@
 endif
 
 test: $(RUN_TESTS)
@@ -35,30 +39,34 @@ test: $(RUN_TESTS)
 $(RUN_TESTS): run-%: %
 	$<
 
-build/test_arena$(EXE): build/arena_child$(EXE)
-build/test_arr$(EXE) build/test_darr$(EXE): build/container_child$(EXE)
+$(BUILD)/test_arena$(EXE): $(BUILD)/arena_child$(EXE)
+$(BUILD)/test_arr$(EXE) $(BUILD)/test_darr$(EXE): $(BUILD)/container_child$(EXE)
 
-build/%_child$(EXE): tests/%_child.c $(LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $< $(LIB) -o $@
+$(BUILD)/%_child$(EXE): tests/%_child.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< $(LIB) -o $@
 
-build/test_%$(EXE): tests/test_%.c $(LIB)
-	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $< $(LIB) -o $@
+$(BUILD)/test_%$(EXE): tests/test_%.c $(LIB)
+	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< $(LIB) -o $@
 
-$(LIB): $(OBJECTS) | build
+$(LIB): $(OBJECTS) | $(BUILD)
 	$(CC) -ar rcs $@ $^
 
-build/%.o: src/%.c Makefile | build
+$(BUILD)/%.o: src/%.c Makefile | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) -c $< -o $@
 
-build:
-	mkdir $@
+$(BUILD):
+ifeq ($(OS),Windows_NT)
+	mkdir $(subst /,\,$@)
+else
+	mkdir -p $@
+endif
 
 clean:
 ifeq ($(OS),Windows_NT)
-	if exist build del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) $(CHILDREN))
-	if exist build\*.d del /q build\*.d
+	if exist $(subst /,\,$(BUILD)) del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) $(CHILDREN))
+	if exist $(subst /,\,$(BUILD))\*.d del /q $(subst /,\,$(BUILD))\*.d
 else
-	$(RM) $(LIB) $(OBJECTS) $(TESTS) $(CHILDREN) build/*.d
+	$(RM) $(LIB) $(OBJECTS) $(TESTS) $(CHILDREN) $(BUILD)/*.d
 endif
 
--include $(wildcard build/*.d)
+-include $(wildcard $(BUILD)/*.d)

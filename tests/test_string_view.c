@@ -208,7 +208,7 @@ TEST_CASE(print_once)
 {
     Arr(String_View, 3) words = {0};
     TEST_ASSERT(arr_push(words, SV("one")) && arr_push(words, SV("two\0")) && arr_push(words, SV("three")));
-    const char *path = "build/test_string_view_print.txt";
+    const char *path = TEST_BUILD_DIR "/test_string_view_print.txt";
     FILE *file = fopen(path, "wb");
     TEST_ASSERT(file);
     TEST_EXPECT(sv_fputs(arr_pop(words), file) >= 0);

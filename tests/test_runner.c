@@ -20,7 +20,7 @@ TEST_CASE(fresh_arena)
 // Runs this executable with the given test names.
 static int run_self(const char **names, int count, String_View *output)
 {
-    const char *args[8] = {"build/test_runner"};
+    const char *args[8] = {TEST_BUILD_DIR "/test_runner"};
     for (int i = 0; i < count; ++i)
         args[i + 1] = names[i];
     int status = -1;

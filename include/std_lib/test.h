@@ -17,6 +17,8 @@ reported and count as failures, and the named tests that exist still run.
 
 Each test gets a fresh arena, `TEST_ARENA`, released when it ends.
 
+TEST_BUILD_DIR names the build directory, where tests find helper programs ("build" unless defined).
+
 Include this header in exactly one file per executable (it defines the runner).
 */
 
@@ -30,6 +32,10 @@ Include this header in exactly one file per executable (it defines the runner).
 
 #include "arena.h"
 #include "string_view.h"
+
+#ifndef TEST_BUILD_DIR
+#define TEST_BUILD_DIR "build"
+#endif
 
 typedef struct Test_State
 {

@@ -95,7 +95,7 @@ TEST_CASE(push_value_first)
 
 static int run_child(const char *name)
 {
-    const char *args[] = {"build/container_child", name};
+    const char *args[] = {TEST_BUILD_DIR "/container_child", name};
     int status = -1;
     String_View output;
     if (fs_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)

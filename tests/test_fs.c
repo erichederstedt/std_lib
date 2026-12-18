@@ -11,7 +11,7 @@
 static char *temp_dir(void)
 {
     static int id;
-    char *dir = arena_printf(TEST_ARENA, "build\\std_lib fs-%lu-%d", GetCurrentProcessId(), ++id);
+    char *dir = arena_printf(TEST_ARENA, TEST_BUILD_DIR "\\std_lib fs-%lu-%d", GetCurrentProcessId(), ++id);
     return CreateDirectoryA(dir, NULL) ? dir : NULL;
 }
 
@@ -214,7 +214,7 @@ TEST_CASE(run)
     TEST_EXPECT_INT(status, 127);
     TEST_EXPECT_STR(output, "a b $x||a\"b|c\\\"d|end slash\\|err");
     TEST_EXPECT(output.buffer[output.length] == 0);
-    const char *large[] = {"build/fs_child.exe", "large"};
+    const char *large[] = {TEST_BUILD_DIR "/fs_child.exe", "large"};
     TEST_ASSERT(fs_run(TEST_ARENA, large, 2, NULL, &status, &output) == ERR_OK);
 #else
     const char *args[] = {"sh", "-c", "printf '%s' \"$1\"; printf err >&2; exit 127", "sh", "a b $x"};
@@ -232,7 +232,7 @@ TEST_CASE(run)
     TEST_EXPECT_INT(status, 0);
     TEST_EXPECT_UINT(output.length, 262144);
 #ifdef _WIN32
-    const char *no_capture[] = {"build/fs_child.exe"};
+    const char *no_capture[] = {TEST_BUILD_DIR "/fs_child.exe"};
 #else
     const char *no_capture[] = {"false"};
 #endif

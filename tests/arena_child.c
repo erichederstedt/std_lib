@@ -1,5 +1,6 @@
 #include "std_lib/arena.h"
 #include "std_lib/map.h"
+#include "std_lib/string_view.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -60,5 +61,12 @@ int main(int argc, char **argv)
         size_t index;
         map__grow(&arena, table, 1, &index);
     }
+    else if (!strcmp(name, "concat"))
+    {
+        String_View half = string_view("x", SIZE_MAX / 2 + 1);
+        sv_concat(&arena, half, half);
+    }
+    else if (!strcmp(name, "concat_nul"))
+        sv_concat(&arena, SV("x"), string_view("x", SIZE_MAX - 1));
     return 0;
 }

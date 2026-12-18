@@ -105,7 +105,7 @@ Each header begins with a usage example. In brief:
 | Header | Provides |
 | --- | --- |
 | `arena.h` | `Arena`, a region allocator. Every allocation is zeroed (except `arena_alloc_raw`), 16-byte aligned, and freed together. |
-| `string_view.h` | `String_View`, a pointer and a length into someone else's bytes, with slicing, searching, comparison, trimming and number parsing. |
+| `string_view.h` | `String_View`, a pointer and a length into someone else's bytes, with slicing, searching, comparison, trimming, concatenation into an arena and number parsing. |
 | `arr.h` | `Arr(T, N)`, a fixed-capacity array stored inline. |
 | `darr.h` | `DArr(T)`, a dynamic array that grows in an arena. |
 | `slice.h` | `Slice(T)`, a non-owning pointer and length over part of a C array, `Arr` or `DArr`, so one function can take any of them. |
@@ -149,12 +149,19 @@ int main(void)
     String_View value = sv_trim_space(sv_from(line, (size_t)eq + 1));
     printf(SV_FMT " is %lld\n", SV_ARG(key), string_view_to_long_long(value, 10));
     sv_fputs(value, stdout); // writes every byte, including embedded NULs
+    putchar('\n');
+
+    Arena arena = {0};
+    String_View setting = sv_concat(&arena, key, SV("="), value);
+    puts(setting.buffer); // width=640: the copy ends with a NUL
+    arena_free(&arena);
     return 0;
 }
 ```
 
 `SV_ARG` evaluates its argument twice, so pass it a variable. `sv_fputs` evaluates its view once.
-`string_view_to_double` is correctly rounded.
+`string_view_to_double` is correctly rounded. `sv_concat` copies any number of views into one
+allocation from the arena.
 
 ### Arrays
 

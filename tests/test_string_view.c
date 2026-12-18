@@ -242,4 +242,53 @@ TEST_CASE(read_only)
     TEST_PASS();
 }
 
-TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)
+// A NUL follows the view, inside the same allocation.
+static int nul_terminated(String_View v)
+{
+    return v.buffer && v.buffer[v.length] == '\0';
+}
+
+TEST_CASE(concat)
+{
+    String_View joined = sv_concat(TEST_ARENA, SV("key"), SV(" = "), SV("value"));
+    TEST_EXPECT_STR(joined, "key = value");
+    TEST_EXPECT(nul_terminated(joined) && strcmp(joined.buffer, "key = value") == 0);
+
+    // Slices are copied up to their end, not to the NUL of the underlying string.
+    String_View line = SV("name = Ada Lovelace");
+    String_View first = sv_slice(line, 7, 10), rest = sv_from(line, 10);
+    String_View name = sv_concat(TEST_ARENA, first, SV(","), rest);
+    TEST_EXPECT_STR(name, "Ada, Lovelace");
+    TEST_EXPECT(nul_terminated(name) && name.buffer != line.buffer + 7);
+
+    // Embedded NULs are kept, with the terminator after them.
+    String_View bytes = sv_concat(TEST_ARENA, SV("a\0b"), SV("\0"), SV("c"));
+    TEST_EXPECT_SV(bytes, SV("a\0b\0c"));
+    TEST_EXPECT(nul_terminated(bytes));
+
+    // Empty inputs, including views of NULL, give an empty C string.
+    String_View empty = sv_concat(TEST_ARENA, SV_NULL, SV(""), SV_NULL);
+    TEST_EXPECT(empty.length == 0 && nul_terminated(empty));
+    String_View none = sv_concat_n(TEST_ARENA, NULL, 0);
+    TEST_EXPECT(none.length == 0 && nul_terminated(none));
+    TEST_EXPECT_STR(sv_concat(TEST_ARENA, SV_NULL, SV("x"), SV("")), "x");
+    String_View one = sv_concat(TEST_ARENA, first);
+    TEST_EXPECT(sv_eq(one, first) && one.buffer != first.buffer && nul_terminated(one));
+
+    // The result owns its bytes, so it can be built from a buffer that then changes.
+    char buffer[] = "abc";
+    String_View copy = sv_concat(TEST_ARENA, string_view(buffer, 3), string_view(buffer, 1));
+    buffer[0] = 'x';
+    TEST_EXPECT_STR(copy, "abca");
+
+    // A part may be an earlier result in the same arena, and each part is evaluated once.
+    String_View parts[] = {SV("x"), SV("y")};
+    int i = 0;
+    String_View twice = sv_concat(TEST_ARENA, copy, parts[i++], copy);
+    TEST_EXPECT(i == 1);
+    TEST_EXPECT_STR(twice, "abcaxabca");
+    TEST_PASS();
+}
+
+TEST_SUITE(bounded, integer_limits, empty, bytes, read_only, print_once, double_rounding, double_limits, concat
+               DOUBLE_MATCHES_STRTOD)

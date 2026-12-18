@@ -207,7 +207,8 @@ TEST_CASE(reuse)
 
 TEST_CASE(overflow)
 {
-    const char *cases[] = {"alignment", "header", "block", "realloc", "array", "string", "grow", "double", "map"};
+    const char *cases[] = {"alignment", "header", "block", "realloc", "array", "string", "grow", "double", "map",
+                           "concat", "concat_nul"};
     for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
     {
         const char *args[] = {TEST_BUILD_DIR "/arena_child", cases[i]};

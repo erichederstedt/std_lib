@@ -526,6 +526,24 @@ int string_view_is_integer(String_View sv, int base)
     return found_digit && (s == end);
 }
 
+String_View sv_concat_n(Arena *arena, const String_View *parts, size_t count)
+{
+    // Check the whole length, terminator included, before copying anything.
+    size_t total = 0;
+    for (size_t i = 0; i < count; ++i)
+        total = arena__add(total, parts[i].length);
+    char *buffer = arena_alloc_raw(arena, arena__add(total, 1));
+    char *at = buffer;
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (parts[i].length)
+            memcpy(at, parts[i].buffer, parts[i].length);
+        at += parts[i].length;
+    }
+    *at = '\0';
+    return string_view(buffer, total);
+}
+
 String_View sv_slice(String_View sv, size_t start, size_t end)
 {
     if (!sv.length)

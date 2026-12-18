@@ -15,6 +15,8 @@ A non-owning view of a string. Slicing creates another view of the same buffer.
 #include <stddef.h>
 #include <stdio.h>
 
+#include "arena.h"
+
 // The bytes are read-only through a view, so views of literals are safe.
 typedef struct String_View
 {
@@ -39,6 +41,17 @@ int string_view_is_integer(String_View sv, int base);
 
 // Writes every byte of the view, like fputs. Returns EOF on error and a nonnegative value otherwise.
 int sv_fputs(String_View sv, FILE *stream);
+
+// Copies the parts, in order, into one allocation from ARENA and returns a view of the result.
+// A NUL follows the view (even an empty one), so the buffer is also a C string when the parts
+// contain no NUL. Parts may be views of NULL and may point into ARENA. A total length that does
+// not fit in size_t aborts, like any arena size overflow. Each argument is evaluated once.
+//
+//     String_View path = sv_concat(&arena, dir, SV("/"), name);
+String_View sv_concat_n(Arena *arena, const String_View *parts, size_t count);
+#define sv_concat(ARENA, ...)                                       \
+    sv_concat_n((ARENA), (const String_View[]){__VA_ARGS__},        \
+                sizeof((String_View[]){__VA_ARGS__}) / sizeof(String_View))
 
 String_View sv_slice(String_View sv, size_t start, size_t end); // [start, end), clamped
 String_View sv_from(String_View sv, size_t start);              // [start, length), clamped

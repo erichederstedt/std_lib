@@ -52,8 +52,8 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ## 4. Add slices and extend containers
 
-- [ ] Add `Slice(T)` in `include/std_lib/slice.h` with `T *data` and `size_t length`. Support non-owning views of C arrays, `Arr` and `DArr`, including half-open subranges. Document bounds and invalidation on growth or arena release.
-- [ ] Test passing slices from all three sources to the same function using structural typing. Check empty slices and confirm that writable slices share their source storage.
+- [x] Add `Slice(T)` in `include/std_lib/slice.h` with `T *data` and `size_t length`. Support non-owning views of C arrays, `Arr` and `DArr`, including half-open subranges. Document bounds and invalidation on growth or arena release.
+- [x] Test passing slices from all three sources to the same function using structural typing. Check empty slices and confirm that writable slices share their source storage.
 - [ ] Add first and last element access, insertion, ordered removal, swap removal and bulk append to both array types. Test full fixed arrays and appends from the array's own storage.
 - [ ] Add reverse, sort and membership helpers to both array types. Define how callers supply comparison and equality functions.
 - [ ] Add `darr_resize` and `darr_clone`. Specify how newly exposed elements are initialized and verify that a clone has independent element storage in its destination arena.

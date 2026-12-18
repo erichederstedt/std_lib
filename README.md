@@ -108,6 +108,7 @@ Each header begins with a usage example. In brief:
 | `string_view.h` | `String_View`, a pointer and a length into someone else's bytes, with slicing, searching, comparison, trimming and number parsing. |
 | `arr.h` | `Arr(T, N)`, a fixed-capacity array stored inline. |
 | `darr.h` | `DArr(T)`, a dynamic array that grows in an arena. |
+| `slice.h` | `Slice(T)`, a non-owning pointer and length over part of a C array, `Arr` or `DArr`, so one function can take any of them. |
 | `map.h` | `Map(K, V)`, a generic hash map in an arena, with optional hash and equality callbacks. |
 | `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |

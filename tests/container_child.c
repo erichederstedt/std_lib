@@ -1,4 +1,5 @@
 #include "std_lib/darr.h"
+#include "std_lib/slice.h"
 
 #include <signal.h>
 #include <stdlib.h>
@@ -55,6 +56,20 @@ static int run(const char *name, Arena *arena)
     }
     if (!strcmp(name, "darr_pop_unallocated"))
         return darr_pop(unallocated);
+#ifdef __TINYC__ // slices need structural typing
+    int c[] = {1, 2, 3};
+    Slice(int) s = slice_array(c);
+    if (!strcmp(name, "slice_sub_end"))
+        return (int)slice_sub(s, 3, 3).length;
+    if (!strcmp(name, "slice_sub_reversed"))
+        return (int)slice_sub(s, 2, 1).length;
+    if (!strcmp(name, "slice_sub_past_end"))
+        return (int)slice_sub(s, 0, 4).length;
+    if (!strcmp(name, "slice_get_last"))
+        return slice_get(s, 2);
+    if (!strcmp(name, "slice_get_end"))
+        return slice_get(s, 3);
+#endif
     return 1;
 }
 

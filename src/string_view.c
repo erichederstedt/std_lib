@@ -28,6 +28,8 @@ String_View string_view_s(char *buffer)
 #endif
 long long string_view_to_long_long(String_View string_view, int base)
 {
+    if (!string_view.length)
+        return 0;
     register const char *s = string_view.buffer;
     register const char *end = s + string_view.length;
     register unsigned long long acc;
@@ -59,7 +61,7 @@ long long string_view_to_long_long(String_View string_view, int base)
             return 0;
         c = *s++;
     }
-    if ((base == 0 || base == 16) && c == '0' && (*s == 'x' || *s == 'X'))
+    if ((base == 0 || base == 16) && c == '0' && s < end && (*s == 'x' || *s == 'X'))
     {
         if (s + 1 >= end)
             return 0;
@@ -125,6 +127,8 @@ long long string_view_to_long_long(String_View string_view, int base)
 
 double string_view_to_double(String_View sv)
 {
+    if (!sv.length)
+        return 0.0;
     const char *s = sv.buffer;
     const char *end = s + sv.length;
     int neg = 0;
@@ -151,7 +155,7 @@ double string_view_to_double(String_View sv)
         return 0.0;
 
     // INF / INFINITY
-    if (s + 3 <= end && (s[0] == 'i' || s[0] == 'I') && (s[1] == 'n' || s[1] == 'N') && (s[2] == 'f' || s[2] == 'F'))
+    if (end - s >= 3 && (s[0] == 'i' || s[0] == 'I') && (s[1] == 'n' || s[1] == 'N') && (s[2] == 'f' || s[2] == 'F'))
     {
         // Don't need to distinguish INF vs INFINITY for the return value
         double result = INFINITY;
@@ -159,7 +163,7 @@ double string_view_to_double(String_View sv)
     }
 
     // NAN
-    if (s + 3 <= end && (s[0] == 'n' || s[0] == 'N') && (s[1] == 'a' || s[1] == 'A') && (s[2] == 'n' || s[2] == 'N'))
+    if (end - s >= 3 && (s[0] == 'n' || s[0] == 'N') && (s[1] == 'a' || s[1] == 'A') && (s[2] == 'n' || s[2] == 'N'))
     {
         return NAN; // NaN (sign is irrelevant)
     }
@@ -227,17 +231,8 @@ double string_view_to_double(String_View sv)
 
 int string_view_is_integer(String_View sv, int base)
 {
-#if 0
-    const char *s = sv.buffer;
-    const char *end = s + sv.length;
-
-    while (s < end && ISSPACE(*s)) ++s;
-    if (s < end && (*s == '+' || *s == '-')) ++s;
-    if (s >= end || !ISDIGIT(*s)) return 0;
-    while (s < end && ISDIGIT(*s)) ++s;
-    while (s < end && ISSPACE(*s)) ++s;
-    return s == end;
-#else
+    if (!sv.length)
+        return 0;
     const char *s = sv.buffer;
     const char *end = s + sv.length;
 
@@ -247,7 +242,7 @@ int string_view_is_integer(String_View sv, int base)
         ++s;
 
     // Handle 0x prefix
-    if ((base == 0 || base == 16) && s + 1 < end && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
+    if ((base == 0 || base == 16) && end - s >= 2 && s[0] == '0' && (s[1] == 'x' || s[1] == 'X'))
     {
         s += 2;
         if (base == 0)
@@ -285,11 +280,12 @@ int string_view_is_integer(String_View sv, int base)
     while (s < end && ISSPACE(*s))
         ++s;
     return found_digit && (s == end);
-#endif
 }
 
 String_View sv_slice(String_View sv, size_t start, size_t end)
 {
+    if (!sv.length)
+        return sv;
     if (end > sv.length)
         end = sv.length;
     if (start > end)

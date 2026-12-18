@@ -14,8 +14,8 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ### String views
 
-- [ ] Bound every lookahead in [string_view.c](src/string_view.c). Test a one-byte, non-NUL-terminated buffer containing `0` with bases 0 and 16, plus incomplete signs and prefixes.
-- [ ] Make slicing and trimming `SV_NULL` safe without arithmetic on a null pointer. Exercise empty inputs throughout the string view API.
+- [x] Bound every lookahead in [string_view.c](src/string_view.c). Test a one-byte, non-NUL-terminated buffer containing `0` with bases 0 and 16, plus incomplete signs and prefixes.
+- [x] Make slicing and trimming `SV_NULL` safe without arithmetic on a null pointer. Exercise empty inputs throughout the string view API.
 - [ ] Prevent signed exponent overflow and avoid one loop iteration per exponent unit in `string_view_to_double`. Check rounding against a trusted conversion for values such as `0.3`. Test large positive and negative exponents, overflow and underflow.
 - [ ] Prevent double evaluation when formatting views with [SV_ARG](include/std_lib/string_view.h). Provide a single-evaluation print helper if needed. Verify that printing a popped view removes exactly one element.
 
@@ -30,7 +30,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 - [ ] Reset the entire test arena between cases in [test.h](include/std_lib/test.h). Verify that a custom `block_size` in one case cannot affect the next.
 - [ ] Return a failing exit status and report unknown test names, including a mix of valid and misspelled names.
 - [ ] Add `tests/test_arena.c` for alignment, zeroing, in-place and moving reallocations, dedicated blocks, clear, reuse and overflow.
-- [ ] Add `tests/test_string_view.c` for bounded input, empty views, embedded NULs, slicing, searching, comparison, trimming and numeric limits.
+- [x] Add `tests/test_string_view.c` for bounded input, empty views, embedded NULs, slicing, searching, comparison, trimming and numeric limits.
 - [ ] Add `tests/test_str_map.c` for copied keys, temporary input buffers, updates, collisions, removal, reinsertion, growth and clearing.
 - [ ] Add `tests/test_utf8.c` for scalar round trips, valid U+FFFD, invalid continuations, truncation, overlong encodings, surrogates and out-of-range values.
 - [ ] Extend the array and map suites with boundary tests and randomized operations checked against a simple reference implementation. Use a reproducible seed.

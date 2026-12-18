@@ -250,62 +250,6 @@ Error fs_make_dir_all(const char *path)
     return err;
 }
 
-static String_View join_path(Arena *arena, const char *a, size_t length, const char *b)
-{
-    if (*b == '/')
-        length = 0;
-    size_t tail = strlen(b);
-    size_t sep = length && tail && a[length - 1] != '/';
-    char *path = arena_alloc_raw(arena, length + sep + tail + 1);
-    memcpy(path, a, length);
-    if (sep)
-        path[length++] = '/';
-    memcpy(path + length, b, tail + 1);
-    return string_view(path, length + tail);
-}
-
-char *fs_join(Arena *arena, const char *a, const char *b)
-{
-    return join_path(arena, a, strlen(a), b).buffer;
-}
-
-String_View fs_dir(String_View path)
-{
-    long long i = sv_last_index_byte(path, '/');
-    if (i < 0)
-        return SV_NULL;
-    while (i > 0 && path.buffer[i - 1] == '/')
-        --i;
-    return sv_slice(path, 0, i == 0 ? 1 : (size_t)i);
-}
-
-String_View fs_base(String_View path)
-{
-    long long i = sv_last_index_byte(path, '/');
-    return i < 0 ? path : sv_from(path, (size_t)i + 1);
-}
-
-static size_t stem_length(String_View base)
-{
-    long long dot = sv_last_index_byte(base, '.');
-    if (dot <= 0 || sv_eq_c(base, ".."))
-        return base.length;
-    return (size_t)dot;
-}
-
-String_View fs_stem(String_View path)
-{
-    String_View base = fs_base(path);
-    base.length = stem_length(base);
-    return base;
-}
-
-String_View fs_ext(String_View path)
-{
-    String_View base = fs_base(path);
-    return base.length ? sv_from(base, stem_length(base)) : base;
-}
-
 // A final slash makes even lstat and O_NOFOLLOW follow a directory symlink.
 static size_t without_trailing_slashes(const char *path, size_t length)
 {
@@ -393,7 +337,7 @@ Error fs_read_entry(Arena *arena, const char *path, Fs_Entry *entry)
             err = next_child(dir, &name);
             if (err != ERR_OK || !name)
                 break;
-            String_View child = join_path(arena, path, result.path.length, name);
+            String_View child = string_view_s(fs_join(arena, path, name));
             *ARRAY_PUSH(arena, result.children, result.child_count, cap) = child;
         }
         closedir(dir);

@@ -2,34 +2,51 @@ CC := tcc
 CPPFLAGS += -Iinclude -Iinclude/std_lib
 CFLAGS ?= -Wall
 
+ifeq ($(OS),Windows_NT)
+SHELL := cmd.exe
+PLATFORM := windows
+EXE := .exe
+else
+PLATFORM := linux
+endif
+
 LIB := build/libstd_lib.a
-SOURCES := $(wildcard src/*.c)
+SOURCES := $(filter-out src/fs_linux.c src/fs_windows.c,$(wildcard src/*.c)) src/fs_$(PLATFORM).c
 OBJECTS := $(patsubst src/%.c,build/%.o,$(SOURCES))
+TESTS := $(addprefix build/test_,$(addsuffix $(EXE),arr darr fs map))
+HEADERS := $(wildcard include/std_lib/*.h)
 
 .PHONY: all test clean
 all: $(LIB)
 
-test: build/test_arr build/test_darr build/test_fs_linux build/test_map
-	./build/test_arr
-	./build/test_darr
-	./build/test_fs_linux
-	./build/test_map
+ifeq ($(OS),Windows_NT)
+build/test_fs.exe: build/fs_child.exe
 
-build/test_%: tests/test_%.c $(LIB)
+build/fs_child.exe: tests/fs_child.c | build
+	$(CC) $(CPPFLAGS) $(CFLAGS) $< -o $@
+endif
+
+test: $(TESTS)
+	build/test_arr$(EXE)
+	build/test_darr$(EXE)
+	build/test_fs$(EXE)
+	build/test_map$(EXE)
+
+build/test_%$(EXE): tests/test_%.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
-build/test_arr build/test_darr: include/std_lib/arr.h
-build/test_darr: include/std_lib/darr.h include/std_lib/arena.h
-build/map.o build/test_map: include/std_lib/map.h
-
 $(LIB): $(OBJECTS) | build
-	$(AR) rcs $@ $^
+	$(CC) -ar rcs $@ $^
 
-build/%.o: src/%.c | build
+build/%.o: src/%.c $(HEADERS) Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 
 build:
-	mkdir -p $@
+	mkdir $@
 
 clean:
-	$(RM) $(LIB) $(OBJECTS) build/test_arr build/test_darr build/test_fs_linux build/test_map
+ifeq ($(OS),Windows_NT)
+	if exist build del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) build/fs_child.exe)
+else
+	$(RM) $(LIB) $(OBJECTS) $(TESTS)
+endif

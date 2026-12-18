@@ -55,21 +55,12 @@ size_t arena__array_size(size_t count, size_t elem_size);
 #define ARENA_ARRAY(arena, T, n) ((T *)arena_alloc((arena), arena__array_size((n), sizeof(T))))
 
 /*
-Growable arrays: a pointer, a count and a capacity, all plain variables or fields.
-
-    Thing* items = NULL; size_t count = 0, cap = 0;
-    *ARRAY_PUSH(arena, items, count, cap) = thing;   // the new slot is zeroed
-
-`arena_grow` makes room for `needed` elements, at least doubling the capacity.
+Makes room for at least `needed` elements of `elem_size` bytes in `*data`, which holds `*cap`
+elements (`*data` may be NULL when `*cap` is 0). Growth at least doubles the capacity, keeps the
+contents and zeroes the new elements. A size overflow aborts. DArr (darr.h) builds on this.
 */
 void arena_grow(Arena *arena, void **data, size_t *cap, size_t needed, size_t elem_size);
 // For DArr, leave the original buffer and capacity unchanged on size overflow.
 void *arena__try_grow(Arena *arena, void *data, size_t *cap, size_t needed, size_t elem_size);
-
-#define ARRAY_RESERVE(arena, data, cap, needed) \
-    arena_grow((arena), (void **)&(data), &(cap), (needed), sizeof(*(data)))
-#define ARRAY_PUSH(arena, data, count, cap) \
-    (ARRAY_RESERVE(arena, data, cap, arena__add((count), 1)), \
-     memset(&(data)[(count)], 0, sizeof(*(data))), &(data)[(count)++])
 
 #endif // ARENA_H

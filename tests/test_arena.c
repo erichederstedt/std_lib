@@ -185,12 +185,17 @@ TEST_CASE(reuse)
         TEST_EXPECT(!arena.first && arena.total == 0);
     }
 
-    // Growable arrays keep their elements and at least double.
+    // arena_grow keeps the elements, zeroes new ones and at least doubles the capacity.
     int *items = NULL;
-    size_t count = 0, cap = 0;
+    size_t cap = 0;
     for (int i = 0; i < 1000; ++i)
-        *ARRAY_PUSH(&arena, items, count, cap) = i;
-    TEST_EXPECT_UINT(count, 1000);
+    {
+        size_t old = cap;
+        arena_grow(&arena, (void **)&items, &cap, (size_t)i + 1, sizeof(*items));
+        TEST_ASSERT(cap > (size_t)i && (cap == old || cap >= 2 * old));
+        TEST_ASSERT(items[i] == 0);
+        items[i] = i;
+    }
     TEST_EXPECT(cap >= 1000 && cap < 2000);
     int ok = 1;
     for (int i = 0; i < 1000; ++i)

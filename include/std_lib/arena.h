@@ -74,6 +74,19 @@ typedef struct Arena_Mark
 Arena_Mark arena_mark(Arena *arena);
 void arena_restore(Arena *arena, Arena_Mark mark);
 
+/*
+Memory figures, in bytes. Neither counts the header in front of each block.
+
+arena_used counts what allocations took, including the padding that rounds each one up to 16
+bytes (an empty allocation takes 16) and growth in place by arena_realloc. A dedicated block is
+used in full.
+
+arena_reserved counts block storage obtained from the system: the used bytes, the free rest of the
+current block and the unused ends of earlier blocks. It is never less than arena_used.
+*/
+size_t arena_used(const Arena *arena);
+size_t arena_reserved(const Arena *arena);
+
 // Frees everything but the first block, which is kept for reuse.
 void arena_clear(Arena *arena);
 // Frees everything.

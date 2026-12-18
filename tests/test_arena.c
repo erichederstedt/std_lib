@@ -347,5 +347,68 @@ TEST_CASE(restore_and_realloc)
     TEST_PASS();
 }
 
+TEST_CASE(usage)
+{
+    Arena arena = {.block_size = 1024};
+    TEST_EXPECT(arena_used(&arena) == 0 && arena_reserved(&arena) == 0);
+
+    // Each allocation is rounded up to 16 bytes, and an empty one still takes 16.
+    arena_alloc(&arena, 1);
+    TEST_EXPECT_UINT(arena_used(&arena), 16);
+    TEST_EXPECT_UINT(arena_reserved(&arena), 1024);
+    arena_alloc(&arena, 0);
+    arena_alloc(&arena, 17);
+    char *last = arena_alloc_raw(&arena, 100);
+    TEST_EXPECT_UINT(arena_used(&arena), 16 + 16 + 32 + 112);
+
+    // Growing in place adds the rounded difference.
+    TEST_ASSERT(arena_realloc(&arena, last, 100, 200) == last);
+    TEST_EXPECT_UINT(arena_used(&arena), 16 + 16 + 32 + 208);
+    size_t ordinary = arena_used(&arena);
+
+    // A dedicated block is used in full and reserved at exactly its rounded size.
+    char *big = arena_alloc(&arena, 1000);
+    TEST_EXPECT_UINT(arena_used(&arena), ordinary + 1008);
+    TEST_EXPECT_UINT(arena_reserved(&arena), 1024 + 1008);
+    big = arena_realloc(&arena, big, 1000, 3000);
+    TEST_EXPECT_UINT(arena_used(&arena), ordinary + 3008);
+    TEST_EXPECT_UINT(arena_reserved(&arena), 1024 + 3008);
+
+    // Starting a new block leaves the rest of the old one reserved but unused.
+    size_t used = arena_used(&arena);
+    size_t blocks_before = arena.blocks;
+    int allocations = 0;
+    while (arena.blocks == blocks_before)
+    {
+        arena_alloc(&arena, 200);
+        ++allocations;
+    }
+    TEST_EXPECT_UINT(arena_used(&arena), used + (size_t)allocations * 208);
+    TEST_EXPECT_UINT(arena_reserved(&arena), 2 * 1024 + 3008);
+    TEST_EXPECT(arena_used(&arena) < arena_reserved(&arena));
+
+    // Restoring a mark brings both figures back.
+    used = arena_used(&arena);
+    size_t reserved = arena_reserved(&arena);
+    Arena_Mark mark = arena_mark(&arena);
+    for (int i = 0; i < 20; ++i)
+        arena_alloc(&arena, 200);
+    arena_alloc(&arena, 5000);
+    TEST_EXPECT(arena_used(&arena) > used && arena_reserved(&arena) > reserved);
+    arena_restore(&arena, mark);
+    TEST_EXPECT_UINT(arena_used(&arena), used);
+    TEST_EXPECT_UINT(arena_reserved(&arena), reserved);
+
+    // Clearing keeps one empty block. Freeing keeps nothing.
+    arena_clear(&arena);
+    TEST_EXPECT_UINT(arena_used(&arena), 0);
+    TEST_EXPECT_UINT(arena_reserved(&arena), 1024);
+    arena_alloc(&arena, 1);
+    TEST_EXPECT_UINT(arena_used(&arena), 16);
+    arena_free(&arena);
+    TEST_EXPECT(arena_used(&arena) == 0 && arena_reserved(&arena) == 0);
+    TEST_PASS();
+}
+
 TEST_SUITE(alignment, zeroing, realloc_in_place, realloc_moving, dedicated_blocks, clear, reuse, overflow, mark_restore,
-           nested_marks, restore_and_realloc)
+           nested_marks, restore_and_realloc, usage)

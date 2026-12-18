@@ -219,6 +219,19 @@ char *arena_printf(Arena *arena, const char *format, ...)
     return p;
 }
 
+size_t arena_used(const Arena *arena)
+{
+    size_t used = 0;
+    for (const Arena_Block *b = arena->first; b; b = b->next)
+        used += b->used;
+    return used;
+}
+
+size_t arena_reserved(const Arena *arena)
+{
+    return arena->total;
+}
+
 void arena_clear(Arena *arena)
 {
     // Keep one ordinary block (the current one), free the rest.

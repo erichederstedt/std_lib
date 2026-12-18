@@ -134,7 +134,9 @@ int main(void)
 ```
 
 A zero `Arena` is ready to use. Allocation failures and size overflows abort. `arena_clear`
-keeps one block for reuse, and `arena_free` releases everything.
+keeps one block for reuse, and `arena_free` releases everything. `arena_used` reports the bytes
+allocations took (rounded up to 16 each) and `arena_reserved` the block storage obtained from the
+system.
 
 For temporary allocations, `arena_mark` records the arena's state and `arena_restore` frees
 everything allocated since, keeping earlier allocations. Marks nest. An older array or map that

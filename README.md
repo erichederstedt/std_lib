@@ -112,7 +112,7 @@ Each header begins with a usage example. In brief:
 | `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |
 | `fs.h` | Whole-file reads and writes, memory mapping, directories, path helpers, running programs and environment variables. |
-| `error.h` | `Error`, the result codes returned by `fs.h`. |
+| `error.h` | `Error`, the result codes returned by `fs.h`, and `error_string` to describe one. |
 | `test.h` | The test framework used by `tests/`. |
 
 ### Arenas

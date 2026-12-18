@@ -21,7 +21,11 @@ typedef enum Error
     ERR_BUSY,
     ERR_OUT_OF_MEMORY,
     ERR_NOT_EXECUTABLE,
-    ERR_IO
+    ERR_IO,
+    ERR_COUNT // the number of codes, not a code
 } Error;
+
+// A short lowercase description, such as "not found". Unknown codes give "invalid error code".
+const char *error_string(Error error);
 
 #endif // STD_LIB_ERROR_H

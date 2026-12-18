@@ -13,9 +13,11 @@ Arr, a DArr or another slice.
 
     int c[] = {1, 2, 3};
     Arr(int, 4) a = {{4, 5}, 2};
-    sum(slice_array(c));                 // all three elements
-    sum(slice_of(a));                    // the two in use
-    sum(slice_sub(slice_array(c), 1, 3)); // elements 1 and 2
+    int *p = c;
+    sum(slice(c));                  // all three elements
+    sum(slice_of(a));               // the two in use
+    sum(slice_sub(slice(c), 1, 3)); // elements 1 and 2
+    sum(slice_ptr(p, 2));           // two elements from a pointer
 
 An empty slice is `Slice(T) s = {0}`. Writing through a slice writes its source, and a slice of a
 const array is read-only. A slice keeps the length it was made with: later pushes and pops on the
@@ -41,19 +43,19 @@ Interchangeable slices rely on structural typing (the modified tcc).
         size_t length; \
     }
 
-// `length` elements starting at DATA, a pointer or an array.
-#define slice(DATA, LENGTH)                                                  \
-    ({                                                                       \
-        __typeof__(&(DATA)[0]) slice__d = (DATA);                            \
-        (Slice(__typeof__(*slice__d))){slice__d, (LENGTH)};                  \
+// A whole C array. Passing a pointer does not compile: use slice_ptr.
+#define slice(A)                                                                              \
+    ({                                                                                        \
+        _Static_assert(!__builtin_types_compatible_p(__typeof__(A), __typeof__(&(A)[0])),     \
+                       "slice needs an array, not a pointer; use slice_ptr");                 \
+        slice_ptr((A), sizeof(A) / sizeof((A)[0]));                                           \
     })
 
-// A whole C array. Passing a pointer does not compile.
-#define slice_array(A)                                                                \
-    ({                                                                                \
-        _Static_assert(!__builtin_types_compatible_p(__typeof__(A), __typeof__(&(A)[0])), \
-                       "slice_array needs an array, not a pointer");                  \
-        slice((A), sizeof(A) / sizeof((A)[0]));                                       \
+// LENGTH elements starting at DATA, a pointer or an array.
+#define slice_ptr(DATA, LENGTH)                                 \
+    ({                                                          \
+        __typeof__(&(DATA)[0]) slice__d = (DATA);               \
+        (Slice(__typeof__(*slice__d))){slice__d, (LENGTH)};     \
     })
 
 // The elements in use of an Arr or DArr variable, or of anything with `data` and `length`.

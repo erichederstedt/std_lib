@@ -46,12 +46,12 @@ TEST_CASE(sources)
         TEST_ASSERT(darr_push(d, 100));
 
     // One function takes all three.
-    TEST_EXPECT_INT(sum(slice_array(c)), 6);
+    TEST_EXPECT_INT(sum(slice(c)), 6);
     TEST_EXPECT_INT(sum(slice_of(a)), 30);
     TEST_EXPECT_INT(sum(slice_of(d)), 500);
-    TEST_EXPECT_INT(sum(slice(c + 1, 2)), 5);
+    TEST_EXPECT_INT(sum(slice_ptr(c + 1, 2)), 5);
 
-    Slice(int) from_array = slice_array(c);
+    Slice(int) from_array = slice(c);
     Slice(int) from_arr = slice_of(a);
     Slice(int) from_darr = slice_of(d);
     TEST_EXPECT(from_array.data == c && from_array.length == 3);
@@ -60,7 +60,7 @@ TEST_CASE(sources)
 
     // Const sources give read-only slices.
     const double weights[] = {0.5, 1.5};
-    Slice(const double) w = slice_array(weights);
+    Slice(const double) w = slice(weights);
     TEST_EXPECT_FLOAT(w.data[1], 1.5);
 #endif
     TEST_PASS();
@@ -71,7 +71,7 @@ TEST_CASE(subranges)
     NEEDS_STRUCTURAL_TYPING();
 #if TEST_STRUCTURAL_TYPING
     int c[] = {1, 2, 3, 4, 5};
-    Slice(int) all = slice_array(c);
+    Slice(int) all = slice(c);
     Slice(int) middle = slice_sub(all, 1, 4);
     TEST_EXPECT(middle.data == c + 1 && middle.length == 3);
     TEST_EXPECT_INT(sum(middle), 9);
@@ -112,7 +112,7 @@ TEST_CASE(empty)
     TEST_EXPECT(slice_empty(slice_of(a)));
 
     int c[] = {1, 2};
-    Slice(int) end = slice_sub(slice_array(c), 2, 2);
+    Slice(int) end = slice_sub(slice(c), 2, 2);
     TEST_EXPECT(end.data == c + 2 && slice_empty(end));
 #endif
     TEST_PASS();
@@ -123,7 +123,7 @@ TEST_CASE(shared_storage)
     NEEDS_STRUCTURAL_TYPING();
 #if TEST_STRUCTURAL_TYPING
     int c[] = {1, 2, 3, 4};
-    fill(slice_sub(slice_array(c), 1, 3), 0);
+    fill(slice_sub(slice(c), 1, 3), 0);
     TEST_EXPECT(c[0] == 1 && c[1] == 0 && c[2] == 0 && c[3] == 4);
 
     Arr(int, 4) a = {{1, 2}, 2};

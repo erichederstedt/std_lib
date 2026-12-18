@@ -85,7 +85,7 @@ static int run(const char *name, Arena *arena)
     }
 #ifdef __TINYC__ // slices need structural typing
     int c[] = {1, 2, 3};
-    Slice(int) s = slice_array(c);
+    Slice(int) s = slice(c);
     if (!strcmp(name, "slice_sub_end"))
         return (int)slice_sub(s, 3, 3).length;
     if (!strcmp(name, "slice_sub_reversed"))

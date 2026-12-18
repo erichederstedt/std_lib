@@ -9,10 +9,12 @@ maps, UTF-8 decoding, filesystem access and a test framework, on Windows and Lin
 
 - **Compiler:** the modified `tcc`. Two anonymous structs with the same fields are the same type
   there, so `Arr(int, 4)` written in two places names one type and can cross function
-  boundaries. The headers also use GNU statement expressions and `__typeof__`.
+  boundaries, by value or through a pointer. The headers also use GNU statement expressions and
+  `__typeof__`.
 - **GCC and Clang** compile the library and its tests, which is how `make test-sanitize` works.
-  Code that relies on structural typing, such as passing an `Arr(int, 4)` to a function that
-  declares its own `Arr(int, 4)` parameter, needs the modified `tcc`.
+  Code that relies on structural typing, such as passing an `Arr(int, 4)` or a pointer to one to
+  a function that declares its own `Arr(int, 4)` parameter, needs the modified `tcc`. With GCC
+  and Clang, use a typedef for a container type shared across function signatures.
 - **GNU Make.** On Windows, use the native Windows builds of `tcc` and Make. The Makefile runs
   its recipes with `cmd.exe`, so you can start it from PowerShell, Command Prompt or Git Bash.
 - **Platforms:** Windows and Linux, on x86-64.

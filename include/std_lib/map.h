@@ -17,8 +17,9 @@ rules set the callbacks before inserting. Equal keys must have equal hashes.
     map_set(&names, SV("name"), 3);
 
 The map copies keys and values by assignment. Pointers and string views still refer to the
-original data. Keep referenced key data alive and unchanged while stored. Use a typedef for
-a map type shared across function signatures.
+original data. Keep referenced key data alive and unchanged while stored. With structural
+typing (the modified tcc) a function can take its own `Map(K, V) *`; with other compilers, use a
+typedef for a map type shared across function signatures.
 
 Iteration visits each entry once, in no particular order. KEY is a copy of the key and VALUE
 points at the stored value.

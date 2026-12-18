@@ -1,10 +1,33 @@
 #ifdef _WIN32
 
-#include "fs.h"
+#include "fs_internal.h"
 
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <wchar.h>
+
+const char fs__separator = '\\';
+
+size_t fs__root_length(const char *path, size_t length)
+{
+    if (length >= 3 && ((path[0] >= 'a' && path[0] <= 'z') || (path[0] >= 'A' && path[0] <= 'Z'))
+        && path[1] == ':' && fs__is_separator(path[2]))
+        return 3;
+    if (!length || !fs__is_separator(path[0]))
+        return 0;
+    if (length < 3 || !fs__is_separator(path[1]) || fs__is_separator(path[2]))
+        return 1;
+
+    // A UNC path cannot have a parent above \\server\share.
+    size_t root = 2;
+    while (root < length && !fs__is_separator(path[root]))
+        ++root;
+    if (root < length)
+        ++root;
+    while (root < length && !fs__is_separator(path[root]))
+        ++root;
+    return root;
+}
 
 static Error fs_error(DWORD code)
 {

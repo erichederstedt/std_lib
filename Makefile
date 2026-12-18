@@ -38,6 +38,8 @@ build/test_%$(EXE): tests/test_%.c $(LIB)
 $(LIB): $(OBJECTS) | build
 	$(CC) -ar rcs $@ $^
 
+build/fs.o build/fs_$(PLATFORM).o: src/fs_internal.h
+
 build/%.o: src/%.c $(HEADERS) Makefile | build
 	$(CC) $(CPPFLAGS) $(CFLAGS) -c $< -o $@
 

@@ -5,7 +5,7 @@
 #endif
 #define _FILE_OFFSET_BITS 64
 
-#include "fs.h"
+#include "fs_internal.h"
 
 #include <dirent.h>
 #include <errno.h>
@@ -17,6 +17,13 @@
 #include <sys/stat.h>
 #include <sys/wait.h>
 #include <unistd.h>
+
+const char fs__separator = '/';
+
+size_t fs__root_length(const char *path, size_t length)
+{
+    return length && path[0] == '/';
+}
 
 static Error fs_error(int code)
 {

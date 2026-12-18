@@ -1,35 +1,77 @@
 # Std Lib
 
-A C99 standard library for [this TinyCC fork](https://github.com/erichederstedt/tinycc),
-which supports structural typing for anonymous structs.
+A small standard library for C programs built with
+[this TinyCC fork](https://github.com/erichederstedt/tinycc), which adds structural typing for
+anonymous structs. It provides arena allocation, string views, fixed and dynamic arrays, hash
+maps, UTF-8 decoding, filesystem access and a test framework, on Windows and Linux.
 
-## Building on Windows and Linux
+## Requirements
 
-Put the modified `tcc` and GNU Make on your `PATH`. On Windows, use the native
-Windows builds of both tools. Run these commands from the project root in
-PowerShell, Command Prompt or a Linux shell.
+- **Compiler:** the modified `tcc`. Two anonymous structs with the same fields are the same type
+  there, so `Arr(int, 4)` written in two places names one type and can cross function
+  boundaries. The headers also use GNU statement expressions and `__typeof__`.
+- **GCC and Clang** compile the library and its tests, which is how `make test-sanitize` works.
+  Code that relies on structural typing, such as passing an `Arr(int, 4)` to a function that
+  declares its own `Arr(int, 4)` parameter, needs the modified `tcc`.
+- **GNU Make.** On Windows, use the native Windows builds of `tcc` and Make. The Makefile runs
+  its recipes with `cmd.exe`, so you can start it from PowerShell, Command Prompt or Git Bash.
+- **Platforms:** Windows and Linux, on x86-64.
+
+## Building and testing
+
+Run these from the project root.
 
 ```sh
-tcc -v
-make
-make test
+tcc -v       # check that the modified compiler is on PATH
+make         # build/libstd_lib.a
+make test    # build and run every suite
 ```
 
-`make` selects the Windows or Linux filesystem backend, compiles the library
-and creates `build/libstd_lib.a` with `tcc -ar`. Run `make clean` before
-switching platforms in the same checkout.
+`make` selects the Windows or Linux filesystem backend. Run `make clean` before switching
+platforms in the same checkout, or give each platform its own `BUILD` directory. Each suite is one executable, which you
+can also run directly with test names to run only those:
 
-On Windows, `Get-Command tcc` in PowerShell shows which compiler will run.
-To use a particular build for one invocation, run
-`make test CC=D:/Projects/tinycc/win32/tcc.exe`.
+```sh
+build/test_map basic growth
+```
 
-The Windows filesystem tests create a temporary directory junction under
-`build`. Use a filesystem that supports junctions, such as NTFS.
+An unknown test name is reported and fails the run. The exit status is the number of failures,
+capped at 125.
 
-## Linking a program
+| Command | What it does |
+| --- | --- |
+| `make CC=path/to/tcc` | Builds with a particular compiler. |
+| `make BUILD=build/other` | Builds in another directory, keeping builds with different compilers or flags apart. |
+| `make test-sanitize` | Builds in `build/sanitize` with AddressSanitizer and UndefinedBehaviorSanitizer, then runs every suite. Uses Clang on Windows and GCC on Linux. Override with `SAN_CC`, `SAN_AR` and `SAN_FLAGS`. |
+| `make test-valgrind` | Linux only. Runs every suite under Valgrind's Memcheck, failing on leaks and on file descriptors left open. Set `VALGRIND` to use a particular Valgrind. |
+| `make test-install` | Installs into `build/install-test` and builds a program that sees only the installed copy. |
+| `make clean` | Removes the build outputs for the selected `BUILD` directory. |
 
-Include headers as `#include "std_lib/arr.h"` or `#include "std_lib/fs.h"`.
-For example, save this as `main.c` in the project root.
+Editing a header rebuilds only the targets that include it.
+
+The Windows filesystem tests create a temporary directory junction under `build`, so the
+checkout must be on a filesystem that supports junctions, such as NTFS.
+
+## Installing
+
+```sh
+make install PREFIX=/usr/local        # Linux; PREFIX defaults to /usr/local
+make install PREFIX=C:/libs/std_lib   # Windows, where PREFIX is required
+```
+
+This copies the headers to `PREFIX/include/std_lib` and `libstd_lib.a` to `PREFIX/lib`. Set
+`DESTDIR` to stage the files under another root. Build a program against the installed copy like
+this:
+
+```sh
+tcc -I/usr/local/include main.c /usr/local/lib/libstd_lib.a -o main
+```
+
+To use the library from the source tree instead, pass `-Iinclude` and `build/libstd_lib.a`.
+
+## A first program
+
+Save this as `main.c` in the project root.
 
 ```c
 #include "std_lib/arr.h"
@@ -48,10 +90,192 @@ int main(void)
 }
 ```
 
-The parameter and local variable use separate anonymous structs with the same
-fields. Compile and run the example on Windows with PowerShell.
+The parameter and the local variable spell out separate anonymous structs with the same fields,
+which only structural typing accepts. Build and run it:
 
-```powershell
+```sh
 tcc -Iinclude main.c build/libstd_lib.a -o build/example.exe
-.\build\example.exe
+build/example.exe
 ```
+
+## Modules
+
+Each header begins with a usage example. In brief:
+
+| Header | Provides |
+| --- | --- |
+| `arena.h` | `Arena`, a region allocator. Every allocation is zeroed (except `arena_alloc_raw`), 16-byte aligned, and freed together. |
+| `string_view.h` | `String_View`, a pointer and a length into someone else's bytes, with slicing, searching, comparison, trimming and number parsing. |
+| `arr.h` | `Arr(T, N)`, a fixed-capacity array stored inline. |
+| `darr.h` | `DArr(T)`, a dynamic array that grows in an arena. |
+| `map.h` | `Map(K, V)`, a generic hash map in an arena, with optional hash and equality callbacks. |
+| `str_map.h` | `Str_Map`, a map from strings to `size_t` that copies its keys. |
+| `utf8.h` | Decoding, encoding and validating UTF-8. |
+| `fs.h` | Whole-file reads and writes, memory mapping, directories, path helpers, running programs and environment variables. |
+| `error.h` | `Error`, the result codes returned by `fs.h`. |
+| `test.h` | The test framework used by `tests/`. |
+
+### Arenas
+
+```c
+#include "std_lib/arena.h"
+#include <stdio.h>
+
+int main(void)
+{
+    Arena arena = {0};
+    char *name = arena_strdup(&arena, "Ada");
+    char *greeting = arena_printf(&arena, "Hello, %s!", name);
+    puts(greeting);
+    arena_free(&arena); // frees both strings
+    return 0;
+}
+```
+
+A zero `Arena` is ready to use. Allocation failures and size overflows abort. `arena_clear`
+keeps one block for reuse, and `arena_free` releases everything.
+
+### String views
+
+```c
+#include "std_lib/string_view.h"
+
+int main(void)
+{
+    String_View line = SV("width = 640");
+    long long eq = sv_index_byte(line, '=');
+    String_View key = sv_trim_space(sv_slice(line, 0, (size_t)eq));
+    String_View value = sv_trim_space(sv_from(line, (size_t)eq + 1));
+    printf(SV_FMT " is %lld\n", SV_ARG(key), string_view_to_long_long(value, 10));
+    sv_fputs(value, stdout); // writes every byte, including embedded NULs
+    return 0;
+}
+```
+
+`SV_ARG` evaluates its argument twice, so pass it a variable. `sv_fputs` evaluates its view once.
+`string_view_to_double` is correctly rounded.
+
+### Arrays
+
+```c
+#include "std_lib/darr.h"
+#include <stdio.h>
+
+int main(void)
+{
+    Arr(int, 4) fixed = {0};
+    arr_push(fixed, 10);
+    if (!arr_push(fixed, 20))
+        return 1; // false when full
+
+    Arena arena = {0};
+    DArr(int) dynamic = darr(&arena);
+    for (int i = 0; i < 1000; ++i)
+        darr_push(dynamic, i);
+    darr_get(dynamic, 0) = arr_pop(fixed);
+    printf("%d %zu\n", darr_get(dynamic, 0), dynamic.length); // 20 1000
+    arena_free(&arena);
+    return 0;
+}
+```
+
+`arr_get` and `darr_get` abort on an index outside `[0, length)`, even in release builds. `arr_pop`
+aborts on an empty array. `arr_pop(a, &out)` returns false instead.
+
+### Maps
+
+```c
+#include "std_lib/map.h"
+#include "std_lib/str_map.h"
+
+int main(void)
+{
+    Arena arena = {0};
+    Map(int, double) prices = map(&arena);
+    map_set(&prices, 7, 1.5);
+    double price;
+    if (map_get(&prices, 7, &price))
+        map_remove(&prices, 7);
+
+    Map(String_View, int) ids = map(&arena);
+    ids.hash = map_hash_sv; // compare views by content, not by pointer
+    ids.equal = sv_eq;
+    map_set(&ids, SV("ada"), 1);
+
+    Str_Map counts = {.arena = &arena};
+    str_map_set(&counts, SV("ada"), 3); // copies the key into the arena
+    arena_free(&arena);
+    return 0;
+}
+```
+
+### UTF-8
+
+```c
+#include "std_lib/utf8.h"
+#include <stdio.h>
+
+int main(void)
+{
+    const char text[] = "A\xC3\xA9";
+    for (size_t i = 0; i < sizeof(text) - 1;)
+    {
+        uint32_t rune;
+        i += utf8_decode(text + i, sizeof(text) - 1 - i, &rune);
+        printf("U+%04X\n", (unsigned)rune); // U+0041, then U+00E9
+    }
+    return utf8_valid(text, sizeof(text) - 1) ? 0 : 1;
+}
+```
+
+A malformed sequence decodes as `UTF8_RUNE_ERROR` (U+FFFD) with a length of 1. A real U+FFFD in
+the input decodes with a length of 3.
+
+### Files and programs
+
+```c
+#include "std_lib/fs.h"
+#include <stdio.h>
+
+int main(void)
+{
+    Arena arena = {0};
+    char *path = fs_join(&arena, fs_temp_dir(&arena), "std_lib-example.txt");
+    if (fs_write_file(path, "hello", 5) != ERR_OK)
+        return 1;
+
+    uint8_t *data;
+    size_t size;
+    if (fs_read_file(&arena, path, &data, &size) == ERR_OK)
+        printf("%.*s\n", (int)size, (char *)data);
+
+    const char *args[] = {"tcc", "-v"};
+    int status;
+    String_View output;
+    if (fs_run(&arena, args, 2, NULL, &status, &output) == ERR_OK)
+        printf("tcc exited with %d\n", status);
+    fs_remove_all(path);
+    arena_free(&arena);
+    return 0;
+}
+```
+
+Paths are UTF-8, and both systems accept `/`. Functions that can fail return an `Error`, with
+`ERR_NOT_FOUND` for a missing file, directory or program on either system.
+
+## Ownership and lifetimes
+
+- **Arenas own memory.** Everything allocated from an arena, including strings returned by `fs.h`
+  and container storage, lives until `arena_clear` or `arena_free`. Neither frees individual
+  allocations.
+- **Views own nothing.** A `String_View` is valid while the bytes it points into are. Slicing makes
+  another view of the same bytes. A view of a literal must not be written through.
+- **`Arr` is a value.** Its elements live inside the struct, so assigning or passing an `Arr` copies
+  them.
+- **`DArr` and `Map` store their elements in their arena.** Growth can move the storage, which
+  invalidates pointers to elements. Clearing the container keeps the storage for reuse. Clearing or
+  freeing the arena invalidates the container.
+- **Maps copy keys and values by assignment.** A `Map` keyed by `String_View` or by a pointer keeps
+  referring to the caller's data, which must stay alive and unchanged while stored. `Str_Map` copies
+  each new key into its arena, so the caller's buffer can change afterwards.
+- **Mapped files** from `fs_map_file` are not arena memory. Release them with `fs_unmap_file`.

@@ -41,7 +41,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 - [x] Generate and include header dependencies for library objects and test executables in the [Makefile](Makefile). TinyCC supports `-MD` and `-MF`. Verify that editing a shared header rebuilds affected targets and that `make clean` removes dependency files.
 - [x] Add `make test-sanitize` for AddressSanitizer and UndefinedBehaviorSanitizer, plus `make test-valgrind` for memory and descriptor checks. Document Valgrind's observed difference when `posix_spawnp` fails.
 - [x] Add `make install` for the public headers and static library. Verify installation into a temporary prefix by compiling a small consumer.
-- [ ] Expand the [README](README.md) with compiler requirements, build and test commands, installation, module examples and ownership rules for arenas, views and containers.
+- [x] Expand the [README](README.md) with compiler requirements, build and test commands, installation, module examples and ownership rules for arenas, views and containers.
 
 ## 3. Simplify existing APIs
 

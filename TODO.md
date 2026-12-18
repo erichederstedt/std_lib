@@ -21,7 +21,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 ### Fixed arrays
 
-- [ ] In [arr_push](include/std_lib/arr.h), capture the value before computing the destination, while still skipping evaluation when full. Starting with `[10, 20]`, `arr_push(a, arr_pop(a) + 1)` should produce `[10, 21]` on TinyCC, GCC and Clang.
+- [x] In [arr_push](include/std_lib/arr.h), capture the value before computing the destination, while still skipping evaluation when full. Starting with `[10, 20]`, `arr_push(a, arr_pop(a) + 1)` should produce `[10, 21]` on TinyCC, GCC and Clang.
 
 ## 2. Strengthen tests and builds
 

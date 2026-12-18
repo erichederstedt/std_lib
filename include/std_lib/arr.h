@@ -30,17 +30,21 @@ A fixed-capacity array stored inline. Only the first `length` elements are in us
 #define arr_full(A) ((A).length >= arr_capacity(A))
 #define arr_clear(A) ((void)((A).length = 0))
 
-// Returns false when full, without evaluating the value.
-#define arr_push(A, V)                          \
-    ({                                          \
-        __typeof__(&(A)) arr__a = &(A);         \
-        bool arr__ok = !arr_full(*arr__a);      \
-        if (arr__ok)                            \
-        {                                       \
-            arr__a->data[arr__a->length] = (V); \
-            ++arr__a->length;                   \
-        }                                       \
-        arr__ok;                                \
+// Returns false when full, without evaluating the value. The value is evaluated before the
+// destination is chosen, so it may use the array, as in arr_push(a, arr_pop(a) + 1). If that
+// leaves the array full, the value is dropped and the push returns false.
+#define arr_push(A, V)                                    \
+    ({                                                    \
+        __typeof__(&(A)) arr__a = &(A);                   \
+        bool arr__ok = !arr_full(*arr__a);                \
+        if (arr__ok)                                      \
+        {                                                 \
+            __typeof__(arr__a->data[0]) arr__v = (V);     \
+            arr__ok = !arr_full(*arr__a);                 \
+            if (arr__ok)                                  \
+                arr__a->data[arr__a->length++] = arr__v;  \
+        }                                                 \
+        arr__ok;                                          \
     })
 
 // A writable element. An index outside [0, length) aborts, even in release builds.

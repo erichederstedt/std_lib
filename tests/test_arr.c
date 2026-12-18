@@ -70,4 +70,26 @@ TEST_CASE(evaluate_once)
     TEST_PASS();
 }
 
-TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once)
+TEST_CASE(push_value_first)
+{
+    Arr(int, 4) a = {{10, 20}, 2};
+    TEST_ASSERT(arr_push(a, arr_pop(a) + 1));
+    TEST_EXPECT_UINT(a.length, 2);
+    TEST_EXPECT_INT(arr_get(a, 0), 10);
+    TEST_EXPECT_INT(arr_get(a, 1), 21);
+
+    // A full array skips the value.
+    Arr(int, 2) full = {{10, 20}, 2};
+    TEST_EXPECT(!arr_push(full, arr_pop(full) + 1));
+    TEST_EXPECT_UINT(full.length, 2);
+    TEST_EXPECT_INT(arr_get(full, 1), 20);
+
+    // A value that fills the array is evaluated but not stored.
+    Arr(int, 1) b = {0};
+    TEST_EXPECT(!arr_push(b, (arr_push(b, 1), 2)));
+    TEST_EXPECT_UINT(b.length, 1);
+    TEST_EXPECT_INT(arr_get(b, 0), 1);
+    TEST_PASS();
+}
+
+TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first)

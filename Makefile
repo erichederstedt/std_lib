@@ -15,7 +15,11 @@ PLATFORM := windows
 EXE := .exe
 else
 PLATFORM := linux
+EXE :=
+# Windows has no standard prefix, so `make install` needs PREFIX there.
+PREFIX ?= /usr/local
 endif
+INSTALL_DIR = $(DESTDIR)$(PREFIX)
 
 LIB := $(BUILD)/libstd_lib.a
 SOURCES := $(filter-out src/fs_linux.c src/fs_windows.c,$(wildcard src/*.c)) src/fs_$(PLATFORM).c
@@ -43,7 +47,10 @@ VALGRIND_FLAGS ?= --quiet --error-exitcode=99 --leak-check=full --show-leak-kind
 	--errors-for-leak-kinds=definite,indirect --track-fds=yes --child-silent-after-fork=yes
 VALGRIND_TESTS := $(addprefix valgrind-,$(TESTS))
 
-.PHONY: all test test-sanitize test-valgrind clean $(RUN_TESTS) $(VALGRIND_TESTS)
+# Where test-install puts its copy.
+INSTALL_TEST := $(BUILD)/install-test
+
+.PHONY: all test test-sanitize test-valgrind install test-install clean $(RUN_TESTS) $(VALGRIND_TESTS)
 all: $(LIB)
 
 ifeq ($(OS),Windows_NT)
@@ -83,6 +90,29 @@ $(BUILD)/%_child$(EXE): tests/%_child.c $(LIB)
 $(BUILD)/test_%$(EXE): tests/test_%.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< $(LIB) -o $@
 
+# The public headers and the static library. Consumers include <std_lib/arena.h> and link libstd_lib.a.
+install: $(LIB)
+ifeq ($(PREFIX),)
+	$(error Set PREFIX, for example make install PREFIX=C:/std_lib)
+endif
+ifeq ($(OS),Windows_NT)
+	if not exist "$(subst /,\,$(INSTALL_DIR)/include/std_lib)" mkdir "$(subst /,\,$(INSTALL_DIR)/include/std_lib)"
+	if not exist "$(subst /,\,$(INSTALL_DIR)/lib)" mkdir "$(subst /,\,$(INSTALL_DIR)/lib)"
+	copy /y include\std_lib\*.h "$(subst /,\,$(INSTALL_DIR)/include/std_lib)" >nul
+	copy /y $(subst /,\,$(LIB)) "$(subst /,\,$(INSTALL_DIR)/lib)" >nul
+else
+	install -d $(INSTALL_DIR)/include/std_lib $(INSTALL_DIR)/lib
+	install -m 644 include/std_lib/*.h $(INSTALL_DIR)/include/std_lib
+	install -m 644 $(LIB) $(INSTALL_DIR)/lib
+endif
+
+# Installs into the build directory and builds a program that sees only the installed copy.
+test-install:
+	"$(MAKE)" PREFIX=$(INSTALL_TEST) DESTDIR= install
+	$(CC) $(CFLAGS) -I$(INSTALL_TEST)/include tests/install_consumer.c $(INSTALL_TEST)/lib/libstd_lib.a \
+		-o $(BUILD)/install_consumer$(EXE)
+	$(BUILD)/install_consumer$(EXE)
+
 $(LIB): $(OBJECTS) | $(BUILD)
 	$(AR) rcs $@ $^
 
@@ -100,8 +130,11 @@ clean:
 ifeq ($(OS),Windows_NT)
 	if exist $(subst /,\,$(BUILD)) del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) $(CHILDREN))
 	if exist $(subst /,\,$(BUILD))\*.d del /q $(subst /,\,$(BUILD))\*.d
+	if exist $(subst /,\,$(BUILD)/install_consumer.exe) del /q $(subst /,\,$(BUILD)/install_consumer.exe)
+	if exist $(subst /,\,$(INSTALL_TEST)) rmdir /s /q $(subst /,\,$(INSTALL_TEST))
 else
-	$(RM) $(LIB) $(OBJECTS) $(TESTS) $(CHILDREN) $(BUILD)/*.d
+	$(RM) $(LIB) $(OBJECTS) $(TESTS) $(CHILDREN) $(BUILD)/*.d $(BUILD)/install_consumer
+	$(RM) -r $(INSTALL_TEST)
 endif
 
 -include $(wildcard $(BUILD)/*.d)

@@ -610,6 +610,15 @@ static Error spawn_program(Arena *tmp, const char *const *argv, int argc, const 
     const char *program = argv[0];
     if (cwd && strpbrk(program, "/\\") && !strchr(program, ':'))
         program = fs_join(tmp, cwd, program);
+    // CreateProcess treats a name without '\' as a bare name and searches for it.
+    if (strchr(program, '/'))
+    {
+        char *native = arena_strdup(tmp, program);
+        for (char *c = native; *c; ++c)
+            if (*c == '/')
+                *c = '\\';
+        program = native;
+    }
     // At most three UTF-8 bytes per UTF-16 code unit. The quoted form
     // needs at most twice the input bytes, two quotes and a separator.
     size_t bytes = 0;

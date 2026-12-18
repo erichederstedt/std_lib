@@ -1,5 +1,6 @@
 #ifdef _WIN32
 
+#include "darr.h"
 #include "fs_internal.h"
 
 #define WIN32_LEAN_AND_MEAN
@@ -424,7 +425,7 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
         return code == ERROR_FILE_NOT_FOUND ? ERR_OK : fs_error(code);
     }
     Error err = ERR_OK;
-    size_t cap = 0;
+    DArr(String_View) children = darr(arena);
     do
     {
         const WCHAR *name = data.cFileName;
@@ -439,7 +440,8 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
             else
             {
                 char *child = fs_join(arena, entry->path.buffer, tail);
-                *ARRAY_PUSH(arena, entry->children, entry->child_count, cap) = string_view_s(child);
+                if (!darr_push(children, string_view_s(child)))
+                    err = ERR_OUT_OF_MEMORY;
             }
         }
         else
@@ -451,6 +453,11 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
         err = fs_error(GetLastError());
     FindClose(search);
     arena_free(&tmp);
+    if (entry)
+    {
+        entry->children = children.data;
+        entry->child_count = children.length;
+    }
     return err;
 }
 

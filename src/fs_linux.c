@@ -5,6 +5,7 @@
 #endif
 #define _FILE_OFFSET_BITS 64
 
+#include "darr.h"
 #include "fs_internal.h"
 
 #include <dirent.h>
@@ -337,19 +338,24 @@ Error fs_read_entry(Arena *arena, const char *path, Fs_Entry *entry)
         DIR *dir = open_directory(AT_FDCWD, copy);
         if (!dir)
             return fs_error(errno);
-        size_t cap = 0;
+        DArr(String_View) children = darr(arena);
         for (;;)
         {
             const char *name;
             err = next_child(dir, &name);
             if (err != ERR_OK || !name)
                 break;
-            String_View child = string_view_s(fs_join(arena, path, name));
-            *ARRAY_PUSH(arena, result.children, result.child_count, cap) = child;
+            if (!darr_push(children, string_view_s(fs_join(arena, path, name))))
+            {
+                err = ERR_OUT_OF_MEMORY;
+                break;
+            }
         }
         closedir(dir);
         if (err != ERR_OK)
             return err;
+        result.children = children.data;
+        result.child_count = children.length;
     }
     copy[end] = path[end];
     *entry = result;

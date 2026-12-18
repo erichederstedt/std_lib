@@ -169,13 +169,17 @@ TEST_CASE(clearing)
 }
 
 #if TEST_STRUCTURAL_TYPING
-// Reads a map through the generic type, which a Str_Map is. Passed by value: the compiler
-// accepts structurally equal struct values, but warns about pointers to them.
-static size_t generic_get(Map(String_View, size_t) m, String_View key)
+// Reads and writes a map through the generic type, which a Str_Map is.
+static size_t generic_get(const Map(String_View, size_t) *m, String_View key)
 {
     size_t value = 0;
-    map_get(&m, key, &value);
+    map_get(m, key, &value);
     return value;
+}
+
+static void generic_set(Map(String_View, size_t) *m, String_View key, size_t value)
+{
+    map_set(m, key, value);
 }
 
 #endif
@@ -189,9 +193,15 @@ TEST_CASE(generic_map)
     char buffer[] = "shared";
     str_map_set(&m, string_view_s(buffer), 42);
     buffer[0] = 'X';
-    TEST_EXPECT_UINT(generic_get(m, SV("shared")), 42);
-    TEST_EXPECT_UINT(generic_get(m, string_view_s(buffer)), 0);
+    TEST_EXPECT_UINT(generic_get(&m, SV("shared")), 42);
+    TEST_EXPECT_UINT(generic_get(&m, string_view_s(buffer)), 0);
     TEST_EXPECT(map_get(&m, SV("shared"), NULL));
+
+    generic_set(&m, SV("shared"), 7);
+    size_t value = 0;
+    TEST_EXPECT(str_map_get(&m, SV("shared"), &value));
+    TEST_EXPECT_UINT(value, 7);
+    TEST_EXPECT_UINT(m.count, 1);
     TEST_PASS();
 #endif
 }

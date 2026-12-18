@@ -60,6 +60,22 @@ String_View fs_base(String_View path); // after the last separator
 String_View fs_stem(String_View path); // base without its last extension
 String_View fs_ext(String_View path);  // the last extension with its dot (".txt"), or ""
 
+/*
+Cleans up a path without touching the file system. Repeated separators are joined, "." and
+trailing separators are dropped, and ".." removes the name before it. ".." directly after a
+root is dropped, while leading ".." of a relative path is kept. An empty result is ".".
+Separators become the native one. The root is kept: "/" on Linux; "C:\", "\" and
+"\\server\share" on Windows, plus the "C:" of a drive-relative path such as "C:name".
+Links are not followed, so "link/.." may name a different directory than the system would.
+*/
+char *fs_normalize(Arena *arena, const char *path);
+// The current directory in the arena, or NULL if it cannot be read (it may have been deleted).
+char *fs_cwd(Arena *arena);
+// The normalized absolute path, resolved against the current directory. On Windows a path
+// rooted without a drive uses the current drive, and "C:name" uses drive C's current directory.
+// NULL if the current directory is needed and cannot be read.
+char *fs_absolute(Arena *arena, const char *path);
+
 typedef struct Fs_Entry
 {
     String_View path; // arena-owned copy of the supplied path

@@ -554,6 +554,29 @@ Error fs_remove_all(const char *path)
     return err;
 }
 
+char *fs_cwd(Arena *arena)
+{
+    for (size_t size = 256; size <= PTRDIFF_MAX / 2; size *= 2)
+    {
+        Arena_Mark mark = arena_mark(arena);
+        char *buffer = arena_alloc_raw(arena, size);
+        if (getcwd(buffer, size))
+            return buffer;
+        arena_restore(arena, mark);
+        if (errno != ERANGE)
+            return NULL;
+    }
+    return NULL;
+}
+
+char *fs_absolute(Arena *arena, const char *path)
+{
+    if (path[0] == '/')
+        return fs_normalize(arena, path);
+    char *cwd = fs_cwd(arena);
+    return cwd ? fs_normalize(arena, fs_join(arena, cwd, path)) : NULL;
+}
+
 char *fs_getenv(Arena *arena, const char *name)
 {
     if (!arena || !name)

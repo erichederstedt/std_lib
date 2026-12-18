@@ -504,5 +504,123 @@ TEST_CASE(atomic_write)
     TEST_PASS();
 }
 
+// Normalizes PATH and compares with WANT, written with '/' for the native separator.
+static int expect_normal(const char *path, const char *want, const char *file, unsigned line)
+{
+    char *native = arena_strdup(TEST_ARENA, want);
+#ifdef _WIN32
+    for (char *c = native; *c; ++c)
+        if (*c == '/')
+            *c = '\\';
+#endif
+    char *got = fs_normalize(TEST_ARENA, path);
+    if (got && strcmp(got, native) == 0)
+        return 1;
+    test__report(file, line, "fs_normalize(\"%s\"): got \"%s\", want \"%s\"", path, got ? got : "(null)", native);
+    return 0;
+}
+#define EXPECT_NORMAL(_PATH_, _WANT_) expect_normal((_PATH_), (_WANT_), __FILE__, __LINE__)
+
+TEST_CASE(normalize)
+{
+    EXPECT_NORMAL("", ".");
+    EXPECT_NORMAL(".", ".");
+    EXPECT_NORMAL("./", ".");
+    EXPECT_NORMAL("a", "a");
+    EXPECT_NORMAL("a/./b", "a/b");
+    EXPECT_NORMAL("a//b///", "a/b");
+    EXPECT_NORMAL("a/b/..", "a");
+    EXPECT_NORMAL("a/..", ".");
+    EXPECT_NORMAL("a/../..", "..");
+    EXPECT_NORMAL("../a", "../a");
+    EXPECT_NORMAL("../../a/../b", "../../b");
+    EXPECT_NORMAL("a/../../b/./", "../b");
+    EXPECT_NORMAL("..a/b..", "..a/b..");
+    EXPECT_NORMAL("å/☃/../ö", "å/ö");
+
+    // ".." stops at a root.
+    EXPECT_NORMAL("/", "/");
+    EXPECT_NORMAL("/..", "/");
+    EXPECT_NORMAL("/a/../..", "/");
+    EXPECT_NORMAL("/a/b/../c/.", "/a/c");
+#ifdef _WIN32
+    EXPECT_NORMAL("a\\b/c", "a/b/c");
+    EXPECT_NORMAL("C:/a/../b", "C:/b");
+    EXPECT_NORMAL("c:\\..\\..", "c:/");
+    EXPECT_NORMAL("C:/", "C:/");
+    EXPECT_NORMAL("C:\\a\\", "C:/a");
+    // Drive-relative paths keep their drive and may still climb.
+    EXPECT_NORMAL("C:", "C:");
+    EXPECT_NORMAL("C:a\\..\\..\\b", "C:../b");
+    EXPECT_NORMAL("C:a\\..", "C:");
+    EXPECT_NORMAL("\\a\\..\\..\\b", "/b");
+    // A UNC path cannot climb above its share.
+    EXPECT_NORMAL("\\\\server\\share", "//server/share");
+    EXPECT_NORMAL("//server/share/", "//server/share");
+    EXPECT_NORMAL("\\\\server\\share\\a\\..\\..", "//server/share");
+    EXPECT_NORMAL("//server/share/x/./y", "//server/share/x/y");
+#else
+    // Backslashes are ordinary characters, and a double slash is a single root.
+    EXPECT_NORMAL("a\\b/../c", "c");
+    EXPECT_NORMAL("a\\..\\b", "a\\..\\b");
+    EXPECT_NORMAL("\\\\server\\share", "\\\\server\\share");
+    EXPECT_NORMAL("//a//b", "/a/b");
+    EXPECT_NORMAL("C:/a/../b", "C:/b");
+#endif
+    TEST_PASS();
+}
+
+TEST_CASE(absolute)
+{
+    char *cwd = fs_cwd(TEST_ARENA);
+    TEST_ASSERT(cwd && *cwd);
+#ifdef _WIN32
+    TEST_EXPECT((cwd[1] == ':' && cwd[2] == '\\') || (cwd[0] == '\\' && cwd[1] == '\\'));
+#else
+    TEST_EXPECT(cwd[0] == '/');
+#endif
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "")), cwd);
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, ".")), cwd);
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "a/../b/")),
+                    fs_normalize(TEST_ARENA, fs_join(TEST_ARENA, cwd, "b")));
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "..")), fs_normalize(TEST_ARENA, fs_join(TEST_ARENA, cwd, "..")));
+
+    // Absolute paths are only normalized.
+#ifdef _WIN32
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "C:/x/../y/")), "C:\\y");
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "\\\\server\\share\\a\\..\\..")), "\\\\server\\share");
+    // A rooted path without a drive uses the current one.
+    char *rooted = fs_absolute(TEST_ARENA, "\\x\\..\\y");
+    TEST_EXPECT(rooted && rooted[0] == cwd[0] && strcmp(rooted + 1, ":\\y") == 0);
+#else
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "/x/../y//")), "/y");
+    TEST_EXPECT_STR(string_view_s(fs_absolute(TEST_ARENA, "/a\\b/..")), "/");
+#endif
+
+    // The current directory follows a change of directory.
+    char *dir = temp_dir();
+    TEST_ASSERT(dir);
+    char *absolute = fs_absolute(TEST_ARENA, dir);
+    TEST_ASSERT(absolute);
+#ifdef _WIN32
+    TEST_ASSERT(SetCurrentDirectoryA(dir));
+#else
+    TEST_ASSERT(chdir(dir) == 0);
+#endif
+    char *inside = fs_cwd(TEST_ARENA);
+    char *here = fs_absolute(TEST_ARENA, "sub/..");
+#ifdef _WIN32
+    int restored = SetCurrentDirectoryA(cwd);
+#else
+    int restored = chdir(cwd) == 0;
+#endif
+    TEST_ASSERT(restored);
+    TEST_EXPECT(inside && sv_eq(fs_base(string_view_s(inside)), fs_base(string_view_s(absolute))));
+    TEST_EXPECT(here && inside && strcmp(here, inside) == 0);
+    TEST_EXPECT_STR(string_view_s(fs_cwd(TEST_ARENA)), cwd);
+    TEST_EXPECT_INT(fs_remove_all(dir), ERR_OK);
+    TEST_PASS();
+}
+
 TEST_SUITE(paths, file_io, entries, many_children, symlinks, run, run_errors, environment, append, copy, move,
-           atomic_write)
+           atomic_write, normalize, absolute)

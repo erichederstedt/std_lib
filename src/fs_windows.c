@@ -677,6 +677,50 @@ Error fs_remove_all(const char *path)
     return err;
 }
 
+char *fs_cwd(Arena *arena)
+{
+    Arena tmp = {0};
+    char *result = NULL;
+    for (DWORD size = MAX_PATH;;)
+    {
+        WCHAR *buffer = ARENA_ARRAY(&tmp, WCHAR, size);
+        DWORD n = GetCurrentDirectoryW(size, buffer);
+        if (n == 0)
+            break;
+        if (n < size)
+        {
+            result = utf8(arena, buffer);
+            break;
+        }
+        size = n; // the size needed, including the NUL
+    }
+    arena_free(&tmp);
+    return result;
+}
+
+char *fs_absolute(Arena *arena, const char *path)
+{
+    Arena tmp = {0};
+    WCHAR *name = wide(&tmp, *path ? path : ".");
+    char *result = NULL;
+    for (DWORD size = MAX_PATH; name;)
+    {
+        WCHAR *buffer = ARENA_ARRAY(&tmp, WCHAR, size);
+        DWORD n = GetFullPathNameW(name, size, buffer, NULL);
+        if (n == 0)
+            break;
+        if (n < size)
+        {
+            char *full = utf8(&tmp, buffer);
+            result = full ? fs_normalize(arena, full) : NULL;
+            break;
+        }
+        size = n;
+    }
+    arena_free(&tmp);
+    return result;
+}
+
 char *fs_getenv(Arena *arena, const char *name)
 {
     if (!arena || !name)

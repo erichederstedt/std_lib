@@ -60,3 +60,66 @@ String_View fs_ext(String_View path)
     String_View base = fs_base(path);
     return base.length ? sv_from(base, stem_length(base)) : base;
 }
+
+// The "C:" of a drive-relative Windows path such as "C:name", which has no root.
+static size_t drive_length(const char *path, size_t length, size_t root)
+{
+#ifdef _WIN32
+    char c = path[0];
+    if (!root && length >= 2 && ((c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z')) && path[1] == ':')
+        return 2;
+#else
+    (void)path;
+    (void)length;
+    (void)root;
+#endif
+    return 0;
+}
+
+char *fs_normalize(Arena *arena, const char *path)
+{
+    size_t length = strlen(path);
+    size_t root = fs__root_length(path, length);
+    size_t prefix = root ? root : drive_length(path, length, root);
+    char *out = arena_alloc_raw(arena, length + 2); // room for "." and the NUL
+    for (size_t i = 0; i < prefix; ++i)
+        out[i] = fs__is_separator(path[i]) ? fs__separator : path[i];
+    size_t used = prefix;
+
+    // Where each kept name starts in `out`, so ".." can drop it again.
+    Arena_Mark mark = arena_mark(arena);
+    size_t *starts = ARENA_ARRAY(arena, size_t, length / 2 + 1);
+    size_t names = 0, climbs = 0; // climbs: leading ".." names that stay
+    for (size_t i = prefix; i < length;)
+    {
+        size_t start = i;
+        while (i < length && !fs__is_separator(path[i]))
+            ++i;
+        size_t size = i - start;
+        while (i < length && fs__is_separator(path[i]))
+            ++i;
+        if (size == 0 || (size == 1 && path[start] == '.'))
+            continue;
+        if (size == 2 && path[start] == '.' && path[start + 1] == '.')
+        {
+            if (names > climbs)
+            {
+                used = starts[--names];
+                continue;
+            }
+            if (root)
+                continue; // nothing is above a root
+            ++climbs;
+        }
+        starts[names++] = used;
+        if (used > prefix || (root && !fs__is_separator(out[used - 1])))
+            out[used++] = fs__separator;
+        memcpy(out + used, path + start, size);
+        used += size;
+    }
+    arena_restore(arena, mark);
+    if (!used)
+        out[used++] = '.';
+    out[used] = '\0';
+    return out;
+}

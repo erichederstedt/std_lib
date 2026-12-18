@@ -325,6 +325,10 @@ Paths are UTF-8, and both systems accept `/`. Functions that can fail return an 
 rename, so a failed or interrupted write leaves the old contents in place. `fs_copy_file` and
 `fs_move` overwrite an existing file at the destination but refuse to replace a directory.
 
+`fs_normalize` cleans up a path lexically ("a/./b/../c" becomes "a/c", with native separators),
+keeping roots such as `/`, `C:\` and `\\server\share`. `fs_absolute` resolves a path against
+`fs_cwd`, the current directory.
+
 ## Ownership and lifetimes
 
 - **Arenas own memory.** Everything allocated from an arena, including strings returned by `fs.h`

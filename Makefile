@@ -14,6 +14,8 @@ LIB := build/libstd_lib.a
 SOURCES := $(filter-out src/fs_linux.c src/fs_windows.c,$(wildcard src/*.c)) src/fs_$(PLATFORM).c
 OBJECTS := $(patsubst src/%.c,build/%.o,$(SOURCES))
 TESTS := $(patsubst tests/%.c,build/%$(EXE),$(wildcard tests/test_*.c))
+# Helper programs that tests run in a subprocess, for example to observe an abort.
+CHILDREN := $(patsubst tests/%.c,build/%$(EXE),$(wildcard tests/*_child.c))
 RUN_TESTS := $(addprefix run-,$(TESTS))
 HEADERS := $(wildcard include/std_lib/*.h)
 
@@ -33,8 +35,9 @@ $(RUN_TESTS): run-%: %
 	$<
 
 build/test_arena$(EXE): build/arena_child$(EXE)
+build/test_arr$(EXE) build/test_darr$(EXE): build/container_child$(EXE)
 
-build/arena_child$(EXE): tests/arena_child.c $(LIB)
+build/%_child$(EXE): tests/%_child.c $(LIB)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $< $(LIB) -o $@
 
 build/test_%$(EXE): tests/test_%.c $(LIB)
@@ -53,7 +56,7 @@ build:
 
 clean:
 ifeq ($(OS),Windows_NT)
-	if exist build del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) build/fs_child.exe build/arena_child.exe)
+	if exist build del /q $(subst /,\,$(LIB) $(OBJECTS) $(TESTS) $(CHILDREN))
 else
-	$(RM) $(LIB) $(OBJECTS) $(TESTS) build/arena_child
+	$(RM) $(LIB) $(OBJECTS) $(TESTS) $(CHILDREN)
 endif

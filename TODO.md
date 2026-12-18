@@ -33,7 +33,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 - [x] Add `tests/test_string_view.c` for bounded input, empty views, embedded NULs, slicing, searching, comparison, trimming and numeric limits.
 - [x] Add `tests/test_str_map.c` for copied keys, temporary input buffers, updates, collisions, removal, reinsertion, growth and clearing.
 - [x] Add `tests/test_utf8.c` for scalar round trips, valid U+FFFD, invalid continuations, truncation, overlong encodings, surrogates and out-of-range values.
-- [ ] Extend the array and map suites with boundary tests and randomized operations checked against a simple reference implementation. Use a reproducible seed.
+- [x] Extend the array and map suites with boundary tests and randomized operations checked against a simple reference implementation. Use a reproducible seed.
 - [x] Run every suite through `make test`. Use a subprocess for tests that expect an abort so the rest of the suite still runs.
 
 ### Build and documentation

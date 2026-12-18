@@ -1,4 +1,5 @@
 #include "std_lib/darr.h"
+#include "std_lib/fs.h"
 #include "std_lib/test.h"
 
 TEST_CASE(growth)
@@ -97,4 +98,106 @@ TEST_CASE(evaluate_once)
     TEST_PASS();
 }
 
-TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once)
+static int run_child(const char *name)
+{
+    const char *args[] = {"build/container_child", name};
+    int status = -1;
+    String_View output;
+    if (fs_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)
+        return -1;
+    return status;
+}
+
+// A reproducible pseudo-random sequence.
+static uint32_t next_random(uint64_t *state)
+{
+    *state = *state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (uint32_t)(*state >> 33);
+}
+
+TEST_CASE(boundaries)
+{
+    // Out-of-range access aborts in a child process, even within reserved capacity.
+    TEST_EXPECT_INT(run_child("darr_get_last"), 4);
+    const char *aborts[] = {"darr_get_end", "darr_get_reserved", "darr_get_unallocated", "darr_pop_empty",
+                            "darr_pop_unallocated"};
+    for (size_t i = 0; i < sizeof(aborts) / sizeof(*aborts); ++i)
+        TEST_EXPECTF(run_child(aborts[i]) == 42, "%s should abort", aborts[i]);
+
+    // Reserving what is already there changes nothing, and the full flag tracks capacity exactly.
+    DArr(int) a = darr(TEST_ARENA);
+    TEST_ASSERT(darr_reserve(a, 0));
+    TEST_EXPECT(!a.data && a.cap == 0);
+    TEST_ASSERT(darr_reserve(a, 3));
+    size_t cap = a.cap;
+    int *data = a.data;
+    TEST_ASSERT(darr_reserve(a, cap));
+    TEST_EXPECT(a.data == data && a.cap == cap);
+    for (size_t i = 0; i < cap; ++i)
+    {
+        TEST_EXPECT(!darr_full(a));
+        TEST_ASSERT(darr_push(a, (int)i));
+    }
+    TEST_EXPECT(darr_full(a) && a.data == data);
+    TEST_ASSERT(darr_push(a, -1));
+    TEST_EXPECT(a.cap > cap && a.length == cap + 1);
+    TEST_PASS();
+}
+
+// Random operations checked against a plain array, with small blocks so growth moves the data.
+TEST_CASE(randomized)
+{
+    enum { LIMIT = 3000 };
+    static int ref[LIMIT];
+    size_t length = 0;
+    uint64_t seed = 0xda77;
+    TEST_ARENA->block_size = 512;
+    DArr(int) a = darr(TEST_ARENA);
+    for (int step = 0; step < 60000; ++step)
+    {
+        int value = (int)next_random(&seed);
+        uint32_t op = next_random(&seed) % 8;
+        size_t cap = a.cap;
+        int *data = a.data;
+        if (op < 4 && length < LIMIT)
+        {
+            TEST_ASSERTF(darr_push(a, value), "step %d: push", step);
+            ref[length++] = value;
+        }
+        else if (op == 4)
+        {
+            int out = 7;
+            bool ok = darr_pop(a, &out);
+            TEST_ASSERTF(ok == (length > 0), "step %d: pop", step);
+            TEST_ASSERTF(out == (ok ? ref[--length] : 7), "step %d: popped value", step);
+        }
+        else if (op == 5 && length)
+        {
+            size_t i = next_random(&seed) % length;
+            darr_get(a, i) = value;
+            ref[i] = value;
+        }
+        else if (op == 6)
+        {
+            size_t n = next_random(&seed) % (2 * length + 16);
+            TEST_ASSERT(darr_reserve(a, n));
+            TEST_ASSERTF(a.cap >= n && (n > cap || (a.cap == cap && a.data == data)), "step %d: reserve", step);
+        }
+        else if (op == 7 && next_random(&seed) % 100 == 0)
+        {
+            darr_clear(a);
+            length = 0;
+            TEST_ASSERT(a.cap == cap && a.data == data);
+        }
+        TEST_ASSERTF(a.length == length && a.cap >= length && darr_full(a) == (length == a.cap),
+                     "step %d: length %zu, want %zu", step, a.length, length);
+        if (step % 500 == 0 || a.data != data)
+        {
+            for (size_t i = 0; i < length; ++i)
+                TEST_ASSERTF(darr_get(a, i) == ref[i], "step %d: element %zu", step, i);
+        }
+    }
+    TEST_PASS();
+}
+
+TEST_SUITE(growth, reserve_and_reuse, push_from_self, reserve_failure, evaluate_once, boundaries, randomized)

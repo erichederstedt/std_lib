@@ -1,4 +1,5 @@
 #include "std_lib/arr.h"
+#include "std_lib/fs.h"
 #include "std_lib/test.h"
 
 TEST_CASE(push_pop)
@@ -92,4 +93,94 @@ TEST_CASE(push_value_first)
     TEST_PASS();
 }
 
-TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first)
+static int run_child(const char *name)
+{
+    const char *args[] = {"build/container_child", name};
+    int status = -1;
+    String_View output;
+    if (fs_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)
+        return -1;
+    return status;
+}
+
+// A reproducible pseudo-random sequence.
+static uint32_t next_random(uint64_t *state)
+{
+    *state = *state * 6364136223846793005ULL + 1442695040888963407ULL;
+    return (uint32_t)(*state >> 33);
+}
+
+TEST_CASE(boundaries)
+{
+    // Out-of-range access aborts in a child process.
+    TEST_EXPECT_INT(run_child("arr_get_last"), 2);
+    const char *aborts[] = {"arr_get_end", "arr_get_negative", "arr_get_cleared", "arr_pop_empty"};
+    for (size_t i = 0; i < sizeof(aborts) / sizeof(*aborts); ++i)
+        TEST_EXPECTF(run_child(aborts[i]) == 42, "%s should abort", aborts[i]);
+
+    Arr(char, 1) one = {0};
+    TEST_EXPECT(arr_capacity(one) == 1 && arr_empty(one) && !arr_full(one));
+    TEST_EXPECT(arr_push(one, 'x') && arr_full(one) && !arr_empty(one));
+    TEST_EXPECT(!arr_push(one, 'y'));
+    TEST_EXPECT_INT(arr_get(one, 0), 'x');
+    TEST_EXPECT_INT(arr_pop(one), 'x');
+    TEST_EXPECT(arr_empty(one) && !arr_pop(one, NULL));
+    TEST_PASS();
+}
+
+// Random operations checked against a plain array.
+TEST_CASE(randomized)
+{
+    uint64_t seed = 0x5eed;
+    Arr(int, 8) a = {0};
+    int ref[8];
+    size_t length = 0;
+    for (int step = 0; step < 50000; ++step)
+    {
+        int value = (int)next_random(&seed);
+        switch (next_random(&seed) % 5)
+        {
+        case 0:
+        case 1:
+        {
+            bool ok = arr_push(a, value);
+            TEST_ASSERTF(ok == (length < 8), "step %d: push", step);
+            if (ok)
+                ref[length++] = value;
+            break;
+        }
+        case 2:
+        {
+            int out = 7;
+            bool ok = arr_pop(a, &out);
+            TEST_ASSERTF(ok == (length > 0), "step %d: pop", step);
+            TEST_ASSERTF(out == (ok ? ref[--length] : 7), "step %d: popped value", step);
+            break;
+        }
+        case 3:
+            if (length)
+            {
+                size_t i = next_random(&seed) % length;
+                arr_get(a, i) = value;
+                ref[i] = value;
+            }
+            break;
+        case 4:
+            if (next_random(&seed) % 20 == 0)
+            {
+                arr_clear(a);
+                length = 0;
+            }
+            else if (length)
+                TEST_ASSERTF(arr_pop(a) == ref[--length], "step %d: pop value", step);
+            break;
+        }
+        TEST_ASSERTF(a.length == length && arr_full(a) == (length == 8) && arr_empty(a) == (length == 0),
+                     "step %d: length %zu, want %zu", step, a.length, length);
+        for (size_t i = 0; i < length; ++i)
+            TEST_ASSERTF(arr_get(a, i) == ref[i], "step %d: element %zu", step, i);
+    }
+    TEST_PASS();
+}
+
+TEST_SUITE(push_pop, clear_and_reuse, struct_elements, evaluate_once, push_value_first, boundaries, randomized)

@@ -22,7 +22,8 @@ endif
 INSTALL_DIR = $(DESTDIR)$(PREFIX)
 
 LIB := $(BUILD)/libstd_lib.a
-SOURCES := $(filter-out src/fs_linux.c src/fs_windows.c,$(wildcard src/*.c)) src/fs_$(PLATFORM).c
+# Each platform-specific source is named *_linux.c or *_windows.c.
+SOURCES := $(filter-out $(wildcard src/*_linux.c src/*_windows.c),$(wildcard src/*.c)) $(wildcard src/*_$(PLATFORM).c)
 OBJECTS := $(patsubst src/%.c,$(BUILD)/%.o,$(SOURCES))
 TESTS := $(patsubst tests/%.c,$(BUILD)/%$(EXE),$(wildcard tests/test_*.c))
 # Helper programs that tests run in a subprocess, for example to observe an abort.
@@ -41,7 +42,7 @@ endif
 SAN_FLAGS ?= -g -O1 -fno-omit-frame-pointer -fsanitize=address,undefined -fno-sanitize-recover=all $(SAN_DEFINES)
 
 # Leaks and descriptors left open fail the run. Valgrind runs the child of posix_spawnp as a full fork,
-# which stays silent so that only the test reports. See fs_run for how failed starts differ.
+# which stays silent so that only the test reports. See process_run for how failed starts differ.
 VALGRIND ?= valgrind
 VALGRIND_FLAGS ?= --quiet --error-exitcode=99 --leak-check=full --show-leak-kinds=definite,indirect \
 	--errors-for-leak-kinds=definite,indirect --track-fds=yes --child-silent-after-fork=yes
@@ -54,9 +55,9 @@ INSTALL_TEST := $(BUILD)/install-test
 all: $(LIB)
 
 ifeq ($(OS),Windows_NT)
-$(BUILD)/test_fs.exe: $(BUILD)/fs_child.exe
+$(BUILD)/test_process.exe: $(BUILD)/process_child.exe
 
-$(BUILD)/fs_child.exe: tests/fs_child.c | $(BUILD)
+$(BUILD)/process_child.exe: tests/process_child.c | $(BUILD)
 	$(CC) $(CPPFLAGS) $(CFLAGS) $(DEPFLAGS) $(TEST_FLAGS) $< -o $@
 endif
 

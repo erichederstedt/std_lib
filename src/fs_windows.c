@@ -30,7 +30,7 @@ size_t fs__root_length(const char *path, size_t length)
     return root;
 }
 
-static Error fs_error(DWORD code)
+Error fs__error(DWORD code)
 {
     switch (code)
     {
@@ -72,7 +72,7 @@ static Error fs_error(DWORD code)
     }
 }
 
-static WCHAR *wide(Arena *arena, const char *s)
+WCHAR *fs__wide(Arena *arena, const char *s)
 {
     int n = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, s, -1, NULL, 0);
     if (!n)
@@ -108,7 +108,7 @@ typedef enum Open_Mode
 static Error open_file(const char *path, Open_Mode mode, HANDLE *file, size_t *size)
 {
     Arena tmp = {0};
-    WCHAR *name = wide(&tmp, path);
+    WCHAR *name = fs__wide(&tmp, path);
     if (!name)
     {
         arena_free(&tmp);
@@ -120,7 +120,7 @@ static Error open_file(const char *path, Open_Mode mode, HANDLE *file, size_t *s
     Error err = ERR_OK;
     if (*file == INVALID_HANDLE_VALUE)
     {
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
         DWORD attrs = GetFileAttributesW(name);
         if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY))
             err = ERR_IS_DIR;
@@ -129,7 +129,7 @@ static Error open_file(const char *path, Open_Mode mode, HANDLE *file, size_t *s
     {
         BY_HANDLE_FILE_INFORMATION info;
         if (!GetFileInformationByHandle(*file, &info))
-            err = fs_error(GetLastError());
+            err = fs__error(GetLastError());
         else if (file_size(&info) > SIZE_MAX)
             err = ERR_FILE_TOO_LARGE;
         else
@@ -148,7 +148,7 @@ static DWORD chunk_size(size_t remaining)
 }
 
 // Reads to the end into a NUL-terminated buffer in the arena. The NUL is excluded from `size`.
-static Error read_all(Arena *arena, HANDLE file, size_t expected, char **data, size_t *size)
+Error fs__read_all(Arena *arena, HANDLE file, size_t expected, char **data, size_t *size)
 {
     if (expected >= PTRDIFF_MAX)
         return ERR_FILE_TOO_LARGE;
@@ -162,7 +162,7 @@ static Error read_all(Arena *arena, HANDLE file, size_t expected, char **data, s
             DWORD code = GetLastError();
             if (code == ERROR_BROKEN_PIPE || code == ERROR_HANDLE_EOF)
                 break;
-            return fs_error(code);
+            return fs__error(code);
         }
         if (!n)
             break;
@@ -196,7 +196,7 @@ Error fs_read_file(Arena *arena, const char *path, uint8_t **data, size_t *size)
 
     char *bytes;
     size_t count;
-    err = read_all(arena, file, length, &bytes, &count);
+    err = fs__read_all(arena, file, length, &bytes, &count);
     CloseHandle(file);
     if (err == ERR_OK)
     {
@@ -221,14 +221,14 @@ Error fs_map_file(const char *path, const uint8_t **data, size_t *size)
     {
         HANDLE mapping = CreateFileMappingW(file, NULL, PAGE_READONLY, 0, 0, NULL);
         if (!mapping)
-            err = fs_error(GetLastError());
+            err = fs__error(GetLastError());
         else
         {
             *data = MapViewOfFile(mapping, FILE_MAP_READ, 0, 0, length);
             if (*data)
                 *size = length;
             else
-                err = fs_error(GetLastError());
+                err = fs__error(GetLastError());
             CloseHandle(mapping);
         }
     }
@@ -249,7 +249,7 @@ static Error write_all(HANDLE file, const void *data, size_t size)
     {
         DWORD n;
         if (!WriteFile(file, p, chunk_size(size), &n, NULL))
-            return fs_error(GetLastError());
+            return fs__error(GetLastError());
         if (!n)
             return ERR_IO;
         p += n;
@@ -268,7 +268,7 @@ static Error write_to(const char *path, Open_Mode mode, const void *data, size_t
         return err;
     err = write_all(file, data, size);
     if (!CloseHandle(file) && err == ERR_OK)
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     return err;
 }
 
@@ -318,7 +318,7 @@ Error fs_write_file_atomic(const char *path, const void *data, size_t size)
     if (!path || (!data && size))
         return ERR_INVALID_ARGUMENT;
     Arena tmp = {0};
-    WCHAR *target = wide(&tmp, path);
+    WCHAR *target = fs__wide(&tmp, path);
     if (!target)
     {
         arena_free(&tmp);
@@ -349,12 +349,12 @@ Error fs_write_file_atomic(const char *path, const void *data, size_t size)
 
     err = write_all(file, data, size);
     if (err == ERR_OK && !FlushFileBuffers(file))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     if (!CloseHandle(file) && err == ERR_OK)
-        err = fs_error(GetLastError());
-    WCHAR *temporary = wide(&tmp, name);
+        err = fs__error(GetLastError());
+    WCHAR *temporary = fs__wide(&tmp, name);
     if (err == ERR_OK && !MoveFileExW(temporary, target, MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     if (err != ERR_OK)
         DeleteFileW(temporary);
     arena_free(&tmp);
@@ -366,18 +366,18 @@ Error fs_copy_file(const char *from, const char *to)
     if (!from || !to)
         return ERR_INVALID_ARGUMENT;
     Arena tmp = {0};
-    WCHAR *source = wide(&tmp, from), *target = wide(&tmp, to);
+    WCHAR *source = fs__wide(&tmp, from), *target = fs__wide(&tmp, to);
     Error err = ERR_OK;
     if (!source || !target)
         err = ERR_INVALID_ARGUMENT;
     else if (own_attributes(source) == INVALID_FILE_ATTRIBUTES)
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     else if (fs_is_dir(from) || fs_is_dir(to))
         err = ERR_IS_DIR;
     else if (same_file(source, target))
         err = ERR_INVALID_ARGUMENT;
     else if (!CopyFileW(source, target, FALSE))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     arena_free(&tmp);
     return err;
 }
@@ -387,16 +387,16 @@ Error fs_move(const char *from, const char *to)
     if (!from || !to)
         return ERR_INVALID_ARGUMENT;
     Arena tmp = {0};
-    WCHAR *source = wide(&tmp, from), *target = wide(&tmp, to);
+    WCHAR *source = fs__wide(&tmp, from), *target = fs__wide(&tmp, to);
     Error err = ERR_OK;
     if (!source || !target)
         err = ERR_INVALID_ARGUMENT;
     else if (own_attributes(source) == INVALID_FILE_ATTRIBUTES)
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     else if (is_real_dir(own_attributes(target)) && !same_file(source, target))
         err = ERR_ALREADY_EXISTS;
     else if (!MoveFileExW(source, target, MOVEFILE_REPLACE_EXISTING))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     arena_free(&tmp);
     return err;
 }
@@ -407,7 +407,7 @@ static DWORD attributes(const char *path)
     if (!path)
         return INVALID_FILE_ATTRIBUTES;
     Arena tmp = {0};
-    WCHAR *name = wide(&tmp, path);
+    WCHAR *name = fs__wide(&tmp, path);
     DWORD attrs = name ? GetFileAttributesW(name) : INVALID_FILE_ATTRIBUTES;
     if (attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_REPARSE_POINT))
     {
@@ -446,18 +446,18 @@ int fs_is_dir(const char *path)
 // UNC share out of the list of directories to create or remove.
 static Error directory_path(Arena *tmp, const char *path, WCHAR **full, WCHAR **first)
 {
-    WCHAR *name = wide(tmp, path);
+    WCHAR *name = fs__wide(tmp, path);
     if (!name)
         return ERR_INVALID_ARGUMENT;
     if (!*name)
         return ERR_NOT_FOUND;
     DWORD cap = GetFullPathNameW(name, 0, NULL, NULL);
     if (!cap)
-        return fs_error(GetLastError());
+        return fs__error(GetLastError());
     WCHAR *s = ARENA_ARRAY(tmp, WCHAR, cap);
     DWORD n = GetFullPathNameW(name, cap, s, NULL);
     if (!n)
-        return fs_error(GetLastError());
+        return fs__error(GetLastError());
     if (n >= cap)
         return ERR_NAME_TOO_LONG;
 
@@ -493,7 +493,7 @@ Error fs_make_dir_all(const char *path)
     WCHAR *full, *part;
     Error err = directory_path(&tmp, path, &full, &part);
     if (err == ERR_OK && !*part && GetFileAttributesW(full) == INVALID_FILE_ATTRIBUTES)
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     while (err == ERR_OK && *part)
     {
         WCHAR *end = wcschr(part, L'\\');
@@ -504,12 +504,12 @@ Error fs_make_dir_all(const char *path)
             err = (attrs & FILE_ATTRIBUTE_DIRECTORY) ? ERR_OK : ERR_NOT_DIR;
         else if (!CreateDirectoryW(full, NULL))
         {
-            err = fs_error(GetLastError());
+            err = fs__error(GetLastError());
             if (err == ERR_ALREADY_EXISTS)
             {
                 attrs = GetFileAttributesW(full);
                 if (attrs == INVALID_FILE_ATTRIBUTES)
-                    err = fs_error(GetLastError());
+                    err = fs__error(GetLastError());
                 else
                     err = (attrs & FILE_ATTRIBUTE_DIRECTORY) ? ERR_OK : ERR_NOT_DIR;
             }
@@ -543,10 +543,10 @@ static Error open_entry(const WCHAR *path, int had_slash, HANDLE *file, BY_HANDL
     *file = CreateFileW(path, 0, FILE_SHARE_READ | FILE_SHARE_WRITE, NULL, OPEN_EXISTING,
                         FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT, NULL);
     if (*file == INVALID_HANDLE_VALUE)
-        return fs_error(GetLastError());
+        return fs__error(GetLastError());
     Error err = ERR_OK;
     if (!GetFileInformationByHandle(*file, info))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     else if (had_slash && !(info->dwFileAttributes & (FILE_ATTRIBUTE_DIRECTORY | FILE_ATTRIBUTE_REPARSE_POINT)))
         err = ERR_NOT_DIR;
     if (err != ERR_OK)
@@ -564,7 +564,7 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
     {
         DWORD code = GetLastError();
         arena_free(&tmp);
-        return code == ERROR_FILE_NOT_FOUND ? ERR_OK : fs_error(code);
+        return code == ERROR_FILE_NOT_FOUND ? ERR_OK : fs__error(code);
     }
     Error err = ERR_OK;
     DArr(String_View) children = darr(arena);
@@ -578,7 +578,7 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
         {
             char *tail = utf8(&tmp, name);
             if (!tail)
-                err = fs_error(GetLastError());
+                err = fs__error(GetLastError());
             else
             {
                 char *child = fs_join(arena, entry->path.buffer, tail);
@@ -592,7 +592,7 @@ static Error visit_children(const WCHAR *path, Arena *arena, Fs_Entry *entry)
             break;
     } while (FindNextFileW(search, &data));
     if (err == ERR_OK && GetLastError() != ERROR_NO_MORE_FILES)
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     FindClose(search);
     arena_free(&tmp);
     if (entry)
@@ -650,7 +650,7 @@ static Error remove_entry(const WCHAR *path, int had_slash)
         err = visit_children(path, NULL, NULL);
     CloseHandle(file);
     if (err == ERR_OK && !(dir ? RemoveDirectoryW(path) : DeleteFileW(path)))
-        err = fs_error(GetLastError());
+        err = fs__error(GetLastError());
     return err;
 }
 
@@ -701,7 +701,7 @@ char *fs_cwd(Arena *arena)
 char *fs_absolute(Arena *arena, const char *path)
 {
     Arena tmp = {0};
-    WCHAR *name = wide(&tmp, *path ? path : ".");
+    WCHAR *name = fs__wide(&tmp, *path ? path : ".");
     char *result = NULL;
     for (DWORD size = MAX_PATH; name;)
     {
@@ -726,7 +726,7 @@ char *fs_getenv(Arena *arena, const char *name)
     if (!arena || !name)
         return NULL;
     Arena tmp = {0};
-    WCHAR *key = wide(&tmp, name);
+    WCHAR *key = fs__wide(&tmp, name);
     DWORD cap = key ? GetEnvironmentVariableW(key, NULL, 0) : 0;
     char *result = NULL;
     if (cap)
@@ -757,155 +757,4 @@ char *fs_temp_dir(Arena *arena)
 
 // Encode one argument for the Windows C runtime. Backslashes are literal
 // except immediately before a quote (including the closing quote).
-static char *append_arg(char *dest, const char *arg)
-{
-    if (*arg && !strpbrk(arg, " \t\""))
-    {
-        size_t n = strlen(arg);
-        memcpy(dest, arg, n);
-        return dest + n;
-    }
-    *dest++ = '"';
-    size_t slashes = 0;
-    for (; *arg; ++arg)
-    {
-        if (*arg == '"')
-        {
-            memset(dest, '\\', slashes + 1);
-            dest += slashes + 1;
-        }
-        *dest++ = *arg;
-        slashes = *arg == '\\' ? slashes + 1 : 0;
-    }
-    memset(dest, '\\', slashes);
-    dest += slashes;
-    *dest++ = '"';
-    return dest;
-}
-
-static Error spawn_program(Arena *tmp, const char *const *argv, int argc, const char *cwd,
-                           HANDLE capture, PROCESS_INFORMATION *process)
-{
-    WCHAR *dir = NULL;
-    if (cwd)
-    {
-        dir = wide(tmp, cwd);
-        if (!dir)
-            return ERR_INVALID_ARGUMENT;
-        DWORD attrs = GetFileAttributesW(dir);
-        if (attrs == INVALID_FILE_ATTRIBUTES)
-            return fs_error(GetLastError());
-        if (!(attrs & FILE_ATTRIBUTE_DIRECTORY))
-            return ERR_NOT_DIR;
-    }
-
-    // CreateProcess resolves relative executable paths in the parent directory.
-    const char *program = argv[0];
-    if (cwd && strpbrk(program, "/\\") && !strchr(program, ':'))
-        program = fs_join(tmp, cwd, program);
-    // CreateProcess treats a name without '\' as a bare name and searches for it.
-    if (strchr(program, '/'))
-    {
-        char *native = arena_strdup(tmp, program);
-        for (char *c = native; *c; ++c)
-            if (*c == '/')
-                *c = '\\';
-        program = native;
-    }
-    // At most three UTF-8 bytes per UTF-16 code unit. The quoted form
-    // needs at most twice the input bytes, two quotes and a separator.
-    size_t bytes = 0;
-    for (int i = 0; i < argc; ++i)
-    {
-        size_t n = strlen(i ? argv[i] : program);
-        if (n >= 3 * 32767 - bytes)
-            return ERR_NAME_TOO_LONG;
-        bytes += n + 1;
-    }
-    char *line = arena_alloc_raw(tmp, 2 * bytes + argc);
-    char *p = append_arg(line, program);
-    for (int i = 1; i < argc; ++i)
-    {
-        *p++ = ' ';
-        p = append_arg(p, argv[i]);
-    }
-    *p = 0;
-    WCHAR *command = wide(tmp, line);
-    if (!command)
-        return ERR_INVALID_ARGUMENT;
-    if (wcslen(command) >= 32767)
-        return ERR_NAME_TOO_LONG;
-
-    STARTUPINFOW startup = {0};
-    startup.cb = sizeof(startup);
-    if (capture)
-    {
-        startup.dwFlags = STARTF_USESTDHANDLES;
-        startup.hStdInput = GetStdHandle(STD_INPUT_HANDLE);
-        startup.hStdOutput = startup.hStdError = capture;
-    }
-    if (!CreateProcessW(NULL, command, NULL, NULL, capture != NULL, 0, NULL, dir, &startup, process))
-        return fs_error(GetLastError());
-    return ERR_OK;
-}
-
-Error fs_run(Arena *arena, const char *const *argv, int argc, const char *cwd, int *exit_code, String_View *output)
-{
-    if (!argv || argc <= 0 || (output && !arena))
-        return ERR_INVALID_ARGUMENT;
-    for (int i = 0; i < argc; ++i)
-        if (!argv[i])
-            return ERR_INVALID_ARGUMENT;
-    if (!*argv[0] || strchr(argv[0], '"'))
-        return ERR_INVALID_ARGUMENT;
-
-    HANDLE reader = NULL, writer = NULL;
-    if (output)
-    {
-        *output = SV_NULL;
-        SECURITY_ATTRIBUTES sa = {sizeof(sa), NULL, TRUE};
-        if (!CreatePipe(&reader, &writer, &sa, 0))
-            return fs_error(GetLastError());
-        if (!SetHandleInformation(reader, HANDLE_FLAG_INHERIT, 0))
-        {
-            Error err = fs_error(GetLastError());
-            CloseHandle(reader);
-            CloseHandle(writer);
-            return err;
-        }
-    }
-
-    Arena tmp = {0};
-    PROCESS_INFORMATION process;
-    Error err = spawn_program(&tmp, argv, argc, cwd, writer, &process);
-    arena_free(&tmp);
-    if (writer)
-        CloseHandle(writer);
-    if (err != ERR_OK)
-    {
-        if (reader)
-            CloseHandle(reader);
-        return err;
-    }
-    CloseHandle(process.hThread);
-    if (reader)
-    {
-        // Drain before waiting so writes larger than the pipe buffer can finish.
-        char *bytes;
-        size_t count;
-        err = read_all(arena, reader, 4095, &bytes, &count);
-        if (err == ERR_OK)
-            *output = string_view(bytes, count);
-        CloseHandle(reader);
-    }
-    DWORD status;
-    if (WaitForSingleObject(process.hProcess, INFINITE) == WAIT_FAILED ||
-        !GetExitCodeProcess(process.hProcess, &status))
-        err = fs_error(GetLastError());
-    else if (exit_code)
-        *exit_code = (int)status;
-    CloseHandle(process.hProcess);
-    return err;
-}
-
 #endif

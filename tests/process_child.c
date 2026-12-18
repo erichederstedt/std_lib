@@ -1,4 +1,4 @@
-// Windows subprocess fixture for fs_run. Use the same C runtime as the library.
+// Windows subprocess fixture for process_run. Use the same C runtime as the library.
 #include <stdio.h>
 #include <wchar.h>
 

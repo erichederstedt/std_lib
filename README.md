@@ -112,8 +112,9 @@ Each header begins with a usage example. In brief:
 | `map.h` | `Map(K, V)`, a generic hash map in an arena, with optional hash and equality callbacks. |
 | `str_map.h` | `Str_Map`, a `Map(String_View, size_t)` that compares keys by content and copies them into its arena. |
 | `utf8.h` | Decoding, encoding and validating UTF-8. |
-| `fs.h` | Whole-file reads, writes, appends and atomic replacement, copying and moving, memory mapping, directories, path helpers, running programs and environment variables. |
-| `error.h` | `Error`, the result codes returned by `fs.h` and the `sv_parse_*` functions, and `error_string` to describe one. |
+| `fs.h` | Whole-file reads, writes, appends and atomic replacement, copying and moving, memory mapping, directories, path helpers and environment variables. |
+| `process.h` | `process_run`, which runs a program and optionally captures its output. |
+| `error.h` | `Error`, the result codes returned by `fs.h`, `process.h` and the `sv_parse_*` functions, and `error_string` to describe one. |
 | `test.h` | The test framework used by `tests/`. |
 
 ### Arenas
@@ -293,6 +294,7 @@ the input decodes with a length of 3.
 
 ```c
 #include "std_lib/fs.h"
+#include "std_lib/process.h"
 #include <stdio.h>
 
 int main(void)
@@ -310,7 +312,7 @@ int main(void)
     const char *args[] = {"tcc", "-v"};
     int status;
     String_View output;
-    if (fs_run(&arena, args, 2, NULL, &status, &output) == ERR_OK)
+    if (process_run(&arena, args, 2, NULL, &status, &output) == ERR_OK)
         printf("tcc exited with %d\n", status);
     fs_remove_all(path);
     arena_free(&arena);

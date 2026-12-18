@@ -1,4 +1,4 @@
-#include "std_lib/fs.h"
+#include "std_lib/process.h"
 #include "std_lib/map.h"
 #include "std_lib/test.h"
 
@@ -325,7 +325,7 @@ static int run_child(const char *name)
     const char *args[] = {TEST_BUILD_DIR "/container_child", name};
     int status = -1;
     String_View output;
-    if (fs_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)
+    if (process_run(TEST_ARENA, args, 2, NULL, &status, &output) != ERR_OK)
         return -1;
     return status;
 }

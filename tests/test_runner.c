@@ -1,4 +1,4 @@
-#include "std_lib/fs.h"
+#include "std_lib/process.h"
 #include "std_lib/test.h"
 
 // The runner keeps suite order, so this case runs right before fresh_arena.
@@ -24,7 +24,7 @@ static int run_self(const char **names, int count, String_View *output)
     for (int i = 0; i < count; ++i)
         args[i + 1] = names[i];
     int status = -1;
-    if (fs_run(TEST_ARENA, args, count + 1, NULL, &status, output) != ERR_OK)
+    if (process_run(TEST_ARENA, args, count + 1, NULL, &status, output) != ERR_OK)
         return -1;
     return status;
 }

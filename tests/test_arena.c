@@ -1,4 +1,4 @@
-#include "std_lib/fs.h"
+#include "std_lib/process.h"
 #include "std_lib/test.h"
 
 static int aligned(const void *p)
@@ -214,7 +214,7 @@ TEST_CASE(overflow)
         const char *args[] = {TEST_BUILD_DIR "/arena_child", cases[i]};
         int status;
         String_View output;
-        TEST_ASSERT(fs_run(TEST_ARENA, args, 2, NULL, &status, &output) == ERR_OK);
+        TEST_ASSERT(process_run(TEST_ARENA, args, 2, NULL, &status, &output) == ERR_OK);
         TEST_EXPECTF(status == 42, "%s: expected abort, got status %d", cases[i], status);
     }
     TEST_PASS();
@@ -296,7 +296,7 @@ TEST_CASE(nested_marks)
         const char *args[] = {TEST_BUILD_DIR "/arena_child", cases[i]};
         int status;
         String_View output;
-        TEST_ASSERT(fs_run(TEST_ARENA, args, 2, NULL, &status, &output) == ERR_OK);
+        TEST_ASSERT(process_run(TEST_ARENA, args, 2, NULL, &status, &output) == ERR_OK);
         TEST_EXPECTF(status == 42, "%s: expected abort, got status %d", cases[i], status);
     }
     TEST_PASS();

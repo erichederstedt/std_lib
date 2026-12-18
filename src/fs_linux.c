@@ -11,12 +11,10 @@
 #include <dirent.h>
 #include <errno.h>
 #include <fcntl.h>
-#include <spawn.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
-#include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
 
@@ -27,7 +25,7 @@ size_t fs__root_length(const char *path, size_t length)
     return length && path[0] == '/';
 }
 
-static Error fs_error(int code)
+Error fs__error(int code)
 {
     switch (code)
     {
@@ -90,7 +88,7 @@ static int open_file(const char *path, size_t *size)
 
 // st_size is a hint. Pipes, /proc files and files that grow while reading can deliver more.
 // Reads to the end into a NUL-terminated buffer in the arena. The NUL is excluded from `size`.
-static Error read_all(Arena *arena, int fd, size_t expected, char **data, size_t *size)
+Error fs__read_all(Arena *arena, int fd, size_t expected, char **data, size_t *size)
 {
     if (expected >= PTRDIFF_MAX)
         return ERR_FILE_TOO_LARGE;
@@ -104,7 +102,7 @@ static Error read_all(Arena *arena, int fd, size_t expected, char **data, size_t
         {
             if (errno == EINTR)
                 continue;
-            return fs_error(errno);
+            return fs__error(errno);
         }
         if (n == 0)
             break;
@@ -133,11 +131,11 @@ Error fs_read_file(Arena *arena, const char *path, uint8_t **data, size_t *size)
     size_t length;
     int fd = open_file(path, &length);
     if (fd < 0)
-        return fs_error(errno);
+        return fs__error(errno);
 
     char *bytes;
     size_t count;
-    Error err = read_all(arena, fd, length, &bytes, &count);
+    Error err = fs__read_all(arena, fd, length, &bytes, &count);
     close(fd);
     if (err == ERR_OK)
     {
@@ -156,13 +154,13 @@ Error fs_map_file(const char *path, const uint8_t **data, size_t *size)
     size_t length;
     int fd = open_file(path, &length);
     if (fd < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     Error err = ERR_OK;
     if (length)
     {
         void *mapping = mmap(NULL, length, PROT_READ, MAP_PRIVATE, fd, 0);
         if (mapping == MAP_FAILED)
-            err = fs_error(errno);
+            err = fs__error(errno);
         else
         {
             *data = mapping;
@@ -188,7 +186,7 @@ static Error write_all(int fd, const void *data, size_t size)
         if (n < 0 && errno == EINTR)
             continue;
         if (n <= 0)
-            return n == 0 ? ERR_IO : fs_error(errno);
+            return n == 0 ? ERR_IO : fs__error(errno);
         p += n;
         size -= (size_t)n;
     }
@@ -201,10 +199,10 @@ static Error write_to(const char *path, int flags, const void *data, size_t size
         return ERR_INVALID_ARGUMENT;
     int fd = open(path, O_WRONLY | O_CREAT | O_CLOEXEC | flags, 0666);
     if (fd < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     Error err = write_all(fd, data, size);
     if (close(fd) < 0 && err == ERR_OK)
-        err = fs_error(errno);
+        err = fs__error(errno);
     return err;
 }
 
@@ -257,22 +255,22 @@ Error fs_write_file_atomic(const char *path, const void *data, size_t size)
     }
     if (fd < 0)
     {
-        Error err = fs_error(errno);
+        Error err = fs__error(errno);
         arena_free(&tmp);
         return err;
     }
 
     Error err = ERR_OK;
     if (exists && fchmod(fd, st.st_mode & 07777) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
     if (err == ERR_OK)
         err = write_all(fd, data, size);
     if (err == ERR_OK && fsync(fd) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
     if (close(fd) < 0 && err == ERR_OK)
-        err = fs_error(errno);
+        err = fs__error(errno);
     if (err == ERR_OK && rename(name, path) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
     if (err == ERR_OK)
         sync_parent(path);
     else
@@ -288,18 +286,18 @@ Error fs_copy_file(const char *from, const char *to)
     size_t size;
     int in = open_file(from, &size);
     if (in < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     struct stat source, target;
     Error err = ERR_OK;
     int out = -1;
     if (fstat(in, &source) < 0 || (out = open(to, O_WRONLY | O_CREAT | O_CLOEXEC, source.st_mode & 0777)) < 0 ||
         fstat(out, &target) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
     // Check before truncating, since `to` may name the source through another path.
     else if (source.st_dev == target.st_dev && source.st_ino == target.st_ino)
         err = ERR_INVALID_ARGUMENT;
     else if (ftruncate(out, 0) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
 
     char buffer[64 * 1024];
     while (err == ERR_OK)
@@ -308,7 +306,7 @@ Error fs_copy_file(const char *from, const char *to)
         if (n < 0 && errno == EINTR)
             continue;
         if (n < 0)
-            err = fs_error(errno);
+            err = fs__error(errno);
         else if (n == 0)
             break;
         else
@@ -316,7 +314,7 @@ Error fs_copy_file(const char *from, const char *to)
     }
     close(in);
     if (out >= 0 && close(out) < 0 && err == ERR_OK)
-        err = fs_error(errno);
+        err = fs__error(errno);
     return err;
 }
 
@@ -326,12 +324,12 @@ Error fs_move(const char *from, const char *to)
         return ERR_INVALID_ARGUMENT;
     struct stat source, target;
     if (lstat(from, &source) < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     // rename would replace an empty directory, and Windows replaces none.
     if (lstat(to, &target) == 0 && S_ISDIR(target.st_mode) &&
         (source.st_dev != target.st_dev || source.st_ino != target.st_ino))
         return ERR_ALREADY_EXISTS;
-    return rename(from, to) < 0 ? fs_error(errno) : ERR_OK;
+    return rename(from, to) < 0 ? fs__error(errno) : ERR_OK;
 }
 
 int fs_exists(const char *path)
@@ -357,10 +355,10 @@ static Error make_dir(const char *path)
     if (mkdir(path, 0777) == 0)
         return ERR_OK;
     if (errno != EEXIST)
-        return fs_error(errno);
+        return fs__error(errno);
     struct stat st;
     if (stat(path, &st) < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     return S_ISDIR(st.st_mode) ? ERR_OK : ERR_NOT_DIR;
 }
 
@@ -401,7 +399,7 @@ static size_t without_trailing_slashes(const char *path, size_t length)
 static Error entry_stat(const char *path, int had_slash, struct stat *st)
 {
     if (lstat(path, st) < 0)
-        return fs_error(errno);
+        return fs__error(errno);
     if (had_slash && !S_ISDIR(st->st_mode) && !S_ISLNK(st->st_mode))
         return ERR_NOT_DIR;
     return ERR_OK;
@@ -436,7 +434,7 @@ static Error next_child(DIR *dir, const char **name)
         if (!entry)
         {
             *name = NULL;
-            return errno ? fs_error(errno) : ERR_OK;
+            return errno ? fs__error(errno) : ERR_OK;
         }
         if (!is_dot_entry(entry->d_name))
         {
@@ -470,7 +468,7 @@ Error fs_read_entry(Arena *arena, const char *path, Fs_Entry *entry)
     {
         DIR *dir = open_directory(AT_FDCWD, copy);
         if (!dir)
-            return fs_error(errno);
+            return fs__error(errno);
         DArr(String_View) children = darr(arena);
         for (;;)
         {
@@ -502,15 +500,15 @@ static Error remove_at(int parent, const char *name)
     if (unlinkat(parent, name, 0) == 0)
         return ERR_OK;
     if (errno != EISDIR)
-        return fs_error(errno);
+        return fs__error(errno);
 
     DIR *dir = open_directory(parent, name);
     if (!dir)
-        return fs_error(errno);
+        return fs__error(errno);
     int fd = dirfd(dir);
     if (fd < 0)
     {
-        Error err = fs_error(errno);
+        Error err = fs__error(errno);
         closedir(dir);
         return err;
     }
@@ -525,7 +523,7 @@ static Error remove_at(int parent, const char *name)
     } while (err == ERR_OK);
     closedir(dir);
     if (err == ERR_OK && unlinkat(parent, name, AT_REMOVEDIR) < 0)
-        err = fs_error(errno);
+        err = fs__error(errno);
     return err;
 }
 
@@ -593,83 +591,4 @@ char *fs_temp_dir(Arena *arena)
 
 // `capture_fd` receives stdout and stderr when not -1. The child closes both pipe ends after
 // redirecting, rather than relying on close-on-exec, so even a failed exec leaves only std streams.
-static int spawn_program(const char *const *argv, int argc, const char *cwd, int capture_fd, int read_fd, pid_t *pid)
-{
-    char **args = calloc((size_t)argc + 1, sizeof(*args));
-    if (!args)
-        return ENOMEM;
-    for (int i = 0; i < argc; ++i)
-        args[i] = (char *)argv[i];
-
-    posix_spawn_file_actions_t actions;
-    int code = posix_spawn_file_actions_init(&actions);
-    if (code == 0)
-    {
-        if (capture_fd >= 0)
-            code = posix_spawn_file_actions_adddup2(&actions, capture_fd, STDOUT_FILENO);
-        if (code == 0 && capture_fd >= 0)
-            code = posix_spawn_file_actions_adddup2(&actions, capture_fd, STDERR_FILENO);
-        if (code == 0 && capture_fd > STDERR_FILENO)
-            code = posix_spawn_file_actions_addclose(&actions, capture_fd);
-        if (code == 0 && read_fd > STDERR_FILENO)
-            code = posix_spawn_file_actions_addclose(&actions, read_fd);
-        if (code == 0 && cwd)
-            code = posix_spawn_file_actions_addchdir_np(&actions, cwd);
-        if (code == 0)
-            code = posix_spawnp(pid, args[0], &actions, NULL, args, environ);
-        posix_spawn_file_actions_destroy(&actions);
-    }
-    free(args);
-    return code;
-}
-
-Error fs_run(Arena *arena, const char *const *argv, int argc, const char *cwd, int *exit_code, String_View *output)
-{
-    if (!argv || argc <= 0 || (output && !arena))
-        return ERR_INVALID_ARGUMENT;
-    for (int i = 0; i < argc; ++i)
-        if (!argv[i])
-            return ERR_INVALID_ARGUMENT;
-
-    int pipe_fd[2] = {-1, -1};
-    if (output)
-    {
-        *output = SV_NULL;
-        if (pipe2(pipe_fd, O_CLOEXEC) < 0)
-            return fs_error(errno);
-    }
-
-    pid_t pid;
-    int code = spawn_program(argv, argc, cwd, pipe_fd[1], pipe_fd[0], &pid);
-    if (output)
-        close(pipe_fd[1]);
-    if (code != 0)
-    {
-        if (output)
-            close(pipe_fd[0]);
-        return fs_error(code);
-    }
-    Error err = ERR_OK;
-    if (output)
-    {
-        // Drain before waiting so a child writing more than a pipeful can finish.
-        char *bytes;
-        size_t count;
-        err = read_all(arena, pipe_fd[0], 4095, &bytes, &count);
-        if (err == ERR_OK)
-            *output = string_view(bytes, count);
-        close(pipe_fd[0]);
-    }
-
-    int status;
-    while (waitpid(pid, &status, 0) < 0)
-    {
-        if (errno != EINTR)
-            return fs_error(errno);
-    }
-    if (exit_code)
-        *exit_code = WIFEXITED(status) ? WEXITSTATUS(status) : 128 + WTERMSIG(status);
-    return err;
-}
-
 #endif // __linux__

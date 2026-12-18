@@ -23,6 +23,7 @@ String_View string_view(char *buffer, size_t length);
 String_View string_view_s(char *buffer);
 
 long long string_view_to_long_long(String_View string_view, int base);
+// Correctly rounded, ties to even. Overflow gives +-inf and underflow +-0, both setting errno to ERANGE.
 double string_view_to_double(String_View string_view);
 int string_view_is_integer(String_View sv, int base);
 

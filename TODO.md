@@ -16,7 +16,7 @@ See [Future modules](docs/future-modules.md) for ideas outside the current plan.
 
 - [x] Bound every lookahead in [string_view.c](src/string_view.c). Test a one-byte, non-NUL-terminated buffer containing `0` with bases 0 and 16, plus incomplete signs and prefixes.
 - [x] Make slicing and trimming `SV_NULL` safe without arithmetic on a null pointer. Exercise empty inputs throughout the string view API.
-- [ ] Prevent signed exponent overflow and avoid one loop iteration per exponent unit in `string_view_to_double`. Check rounding against a trusted conversion for values such as `0.3`. Test large positive and negative exponents, overflow and underflow.
+- [x] Prevent signed exponent overflow and avoid one loop iteration per exponent unit in `string_view_to_double`. Check rounding against a trusted conversion for values such as `0.3`. Test large positive and negative exponents, overflow and underflow.
 - [ ] Prevent double evaluation when formatting views with [SV_ARG](include/std_lib/string_view.h). Provide a single-evaluation print helper if needed. Verify that printing a popped view removes exactly one element.
 
 ### Fixed arrays

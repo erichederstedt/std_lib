@@ -2,6 +2,9 @@
 
 #include <errno.h>
 #include <limits.h>
+#include <math.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 TEST_CASE(bounded)
 {
@@ -69,4 +72,134 @@ TEST_CASE(bytes)
     TEST_PASS();
 }
 
-TEST_SUITE(bounded, integer_limits, empty, bytes)
+static uint64_t double_bits(double value)
+{
+    uint64_t bits;
+    memcpy(&bits, &value, sizeof(bits));
+    return bits;
+}
+
+static int expect_double(String_View text, uint64_t want, const char *file, unsigned line)
+{
+    uint64_t got = double_bits(string_view_to_double(text));
+    if (got == want)
+        return 1;
+    test__report(file, line, "\"%.*s\": got 0x%016llx, want 0x%016llx", text.length > 60 ? 60 : (int)text.length,
+                 text.buffer, (unsigned long long)got, (unsigned long long)want);
+    return 0;
+}
+#define EXPECT_DOUBLE(_TEXT_, _BITS_) expect_double((_TEXT_), (_BITS_), __FILE__, __LINE__)
+
+// Expected bits from a correctly rounded conversion (Python's float).
+TEST_CASE(double_rounding)
+{
+    static const struct
+    {
+        const char *text;
+        uint64_t bits;
+    } cases[] = {
+        {"0.3", 0x3fd3333333333333ULL},
+        {"0.1", 0x3fb999999999999aULL},
+        {"-2.5", 0xc004000000000000ULL},
+        {"1.5e2", 0x4062c00000000000ULL},
+        {"123456789012345678", 0x437b69b4ba630f35ULL},
+        {"1e22", 0x4480f0cf064dd592ULL},
+        {"1e23", 0x44b52d02c7e14af6ULL},
+        {"8.98846567431158e307", 0x7fe0000000000000ULL},
+        {"9007199254740993", 0x4340000000000000ULL},
+        {"9007199254740995", 0x4340000000000002ULL},
+        {"9007199254740993.00000000000000000000000000000001", 0x4340000000000001ULL},
+        {"0.1000000000000000055511151231257827021181583404541015625", 0x3fb999999999999aULL},
+        {"1.7976931348623157e308", 0x7fefffffffffffffULL},
+        {"1.7976931348623158e308", 0x7fefffffffffffffULL},
+        {"2.2250738585072011e-308", 0x000fffffffffffffULL},
+        {"2.2250738585072012e-308", 0x0010000000000000ULL},
+        {"4.9e-324", 0x0000000000000001ULL},
+        {"2.4703282292062328e-324", 0x0000000000000001ULL},
+        {"2.4703282292062327e-324", 0x0000000000000000ULL},
+        {"0.00000000000000000000000000000000000000000000000000001e53", 0x3ff0000000000000ULL},
+        {"100000000000000000000000000000000000000000000000000000e-53", 0x3ff0000000000000ULL},
+        {"  -0", 0x8000000000000000ULL},
+        {".5", 0x3fe0000000000000ULL},
+        {"5.", 0x4014000000000000ULL},
+        {"1e", 0x3ff0000000000000ULL},
+        {"1e+", 0x3ff0000000000000ULL},
+        {".", 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
+        EXPECT_DOUBLE(string_view_s((char *)cases[i].text), cases[i].bits);
+
+    // Digits beyond those needed for rounding still decide a tie.
+    char *tie = arena_printf(TEST_ARENA, "9007199254740993.%01000d", 0);
+    EXPECT_DOUBLE(string_view_s(tie), 0x4340000000000000ULL);
+    tie = arena_printf(TEST_ARENA, "9007199254740993.%01000d1", 0);
+    EXPECT_DOUBLE(string_view_s(tie), 0x4340000000000001ULL);
+    tie = arena_printf(TEST_ARENA, "9007199254740993%01000d1e-1001", 0);
+    EXPECT_DOUBLE(string_view_s(tie), 0x4340000000000001ULL);
+    TEST_PASS();
+}
+
+TEST_CASE(double_limits)
+{
+    static const struct
+    {
+        const char *text;
+        uint64_t bits;
+        int range_error;
+    } cases[] = {
+        {"1.7976931348623159e308", 0x7ff0000000000000ULL, 1},
+        {"1e400", 0x7ff0000000000000ULL, 1},
+        {"-1e400", 0xfff0000000000000ULL, 1},
+        {"1e-400", 0, 1},
+        {"-1e-400", 0x8000000000000000ULL, 1},
+        {"1e999999999", 0x7ff0000000000000ULL, 1},
+        {"1e-999999999", 0, 1},
+        {"1e99999999999999999999999999", 0x7ff0000000000000ULL, 1},
+        {"-1e-99999999999999999999999999", 0x8000000000000000ULL, 1},
+        {"0e99999999999999999999999999", 0, 0},
+        {"inf", 0x7ff0000000000000ULL, 0},
+        {"-Infinity", 0xfff0000000000000ULL, 0},
+    };
+    for (size_t i = 0; i < sizeof(cases) / sizeof(*cases); ++i)
+    {
+        errno = 0;
+        EXPECT_DOUBLE(string_view_s((char *)cases[i].text), cases[i].bits);
+        TEST_EXPECTF((errno == ERANGE) == cases[i].range_error, "%s: errno %d", cases[i].text, errno);
+    }
+    TEST_EXPECT(isnan(string_view_to_double(SV("nan"))));
+
+    // The fraction's leading zeros cancel the exponent.
+    char *small = arena_printf(TEST_ARENA, "0.%0400d1e401", 0);
+    EXPECT_DOUBLE(string_view_s(small), 0x3ff0000000000000ULL);
+    TEST_PASS();
+}
+
+#ifndef _WIN32
+// glibc's strtod is correctly rounded. Windows' C runtime is not, for subnormals.
+TEST_CASE(double_matches_strtod)
+{
+    uint64_t state = 12345;
+    for (int i = 0; i < 20000; ++i)
+    {
+        char text[64];
+        int length = 0;
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        int digits = 1 + (int)((state >> 33) % 25);
+        for (int d = 0; d < digits; ++d)
+        {
+            state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+            text[length++] = (char)('0' + (state >> 33) % 10);
+        }
+        state = state * 6364136223846793005ULL + 1442695040888963407ULL;
+        snprintf(text + length, sizeof(text) - length, "e%d", (int)((state >> 33) % 700) - 360);
+        if (!EXPECT_DOUBLE(string_view_s(text), double_bits(strtod(text, NULL))))
+            break;
+    }
+    TEST_PASS();
+}
+#define DOUBLE_MATCHES_STRTOD , double_matches_strtod
+#else
+#define DOUBLE_MATCHES_STRTOD
+#endif
+
+TEST_SUITE(bounded, integer_limits, empty, bytes, double_rounding, double_limits DOUBLE_MATCHES_STRTOD)

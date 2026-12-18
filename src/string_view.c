@@ -3,6 +3,9 @@
 #include <math.h>
 #include <errno.h>
 #include <limits.h>
+#include <float.h>
+#include <stdint.h>
+#include <stdlib.h>
 
 String_View string_view(char *buffer, size_t length)
 {
@@ -125,6 +128,229 @@ long long string_view_to_long_long(String_View string_view, int base)
     return (long long)acc;
 }
 
+// Correct rounding needs at most 768 significant digits. Later digits only matter when nonzero.
+#define SV_DOUBLE_DIGITS 800
+// Larger exponents saturate. Far beyond any that can still change the result.
+#define SV_EXPONENT_LIMIT 1000000000000000LL
+// Enough 32-bit limbs for the largest comparison (under 5000 bits).
+#define SV_BIG_LIMBS 256
+
+// An unsigned integer, least significant limb first, without leading zero limbs.
+typedef struct Sv_Big
+{
+    uint32_t limb[SV_BIG_LIMBS];
+    size_t count;
+} Sv_Big;
+
+static void big_set(Sv_Big *b, uint64_t value)
+{
+    b->count = 0;
+    for (; value; value >>= 32)
+        b->limb[b->count++] = (uint32_t)value;
+}
+
+// b = b * mul + add
+static void big_mul_add(Sv_Big *b, uint32_t mul, uint32_t add)
+{
+    uint64_t carry = add;
+    for (size_t i = 0; i < b->count; ++i)
+    {
+        carry += (uint64_t)b->limb[i] * mul;
+        b->limb[i] = (uint32_t)carry;
+        carry >>= 32;
+    }
+    if (carry)
+    {
+        if (b->count == SV_BIG_LIMBS)
+            abort();
+        b->limb[b->count++] = (uint32_t)carry;
+    }
+}
+
+static void big_mul_pow5(Sv_Big *b, long long e)
+{
+    for (; e >= 13; e -= 13)
+        big_mul_add(b, 1220703125, 0); // 5^13
+    uint32_t rest = 1;
+    for (; e > 0; --e)
+        rest *= 5;
+    big_mul_add(b, rest, 0);
+}
+
+static void big_shl(Sv_Big *b, long long bits)
+{
+    if (!b->count || !bits)
+        return;
+    size_t words = (size_t)bits / 32;
+    unsigned shift = (unsigned)bits % 32;
+    if (words > SV_BIG_LIMBS - 1 - b->count)
+        abort();
+    b->limb[b->count + words] = 0;
+    for (size_t i = b->count; i-- > 0;)
+    {
+        uint64_t v = (uint64_t)b->limb[i] << shift;
+        b->limb[i + words + 1] |= (uint32_t)(v >> 32);
+        b->limb[i + words] = (uint32_t)v;
+    }
+    memset(b->limb, 0, words * sizeof(*b->limb));
+    b->count += words + 1;
+    while (b->count && !b->limb[b->count - 1])
+        b->count--;
+}
+
+// out = a * b
+static void big_mul(Sv_Big *out, const Sv_Big *a, const Sv_Big *b)
+{
+    if (a->count + b->count > SV_BIG_LIMBS)
+        abort();
+    memset(out->limb, 0, (a->count + b->count) * sizeof(*out->limb));
+    for (size_t i = 0; i < a->count; ++i)
+    {
+        uint64_t carry = 0;
+        for (size_t j = 0; j < b->count; ++j)
+        {
+            carry += (uint64_t)a->limb[i] * b->limb[j] + out->limb[i + j];
+            out->limb[i + j] = (uint32_t)carry;
+            carry >>= 32;
+        }
+        out->limb[i + b->count] = (uint32_t)carry;
+    }
+    out->count = a->count + b->count;
+    while (out->count && !out->limb[out->count - 1])
+        out->count--;
+}
+
+static int big_cmp(const Sv_Big *a, const Sv_Big *b)
+{
+    if (a->count != b->count)
+        return a->count < b->count ? -1 : 1;
+    for (size_t i = a->count; i-- > 0;)
+    {
+        if (a->limb[i] != b->limb[i])
+            return a->limb[i] < b->limb[i] ? -1 : 1;
+    }
+    return 0;
+}
+
+static double pow10_exact(int p) // exact for p <= 22
+{
+    double r = 1.0;
+    while (p-- > 0)
+        r *= 10.0;
+    return r;
+}
+
+// x * 10^p to within a few units in the last place.
+static double scale_pow10(double x, long long p)
+{
+    double step = pow10_exact(22);
+    for (; p >= 22; p -= 22)
+        x *= step;
+    for (; p <= -22; p += 22)
+        x /= step;
+    return p >= 0 ? x * pow10_exact((int)p) : x / pow10_exact((int)-p);
+}
+
+static uint64_t double_to_bits(double x)
+{
+    uint64_t bits;
+    memcpy(&bits, &x, sizeof(bits));
+    return bits;
+}
+
+static double bits_to_double(uint64_t bits)
+{
+    double x;
+    memcpy(&x, &bits, sizeof(x));
+    return x;
+}
+
+// The decimal value is num * 2^num_exp2 / (den * 2^den_exp2). Compares it with the point halfway
+// between the finite, nonnegative x and the next double up.
+static int compare_halfway(const Sv_Big *num, long long num_exp2, const Sv_Big *den, long long den_exp2, double x)
+{
+    uint64_t bits = double_to_bits(x);
+    int field = (int)(bits >> 52);
+    uint64_t mantissa = bits & ((1ULL << 52) - 1);
+    long long exp2 = -1074;
+    if (field)
+    {
+        mantissa |= 1ULL << 52;
+        exp2 = field - 1075;
+    }
+    // halfway = (2 * mantissa + 1) * 2^(exp2 - 1)
+    Sv_Big left = *num, right, half;
+    big_set(&half, 2 * mantissa + 1);
+    big_mul(&right, &half, den);
+    long long left_exp2 = num_exp2, right_exp2 = exp2 - 1 + den_exp2;
+    long long low = left_exp2 < right_exp2 ? left_exp2 : right_exp2;
+    big_shl(&left, left_exp2 - low);
+    big_shl(&right, right_exp2 - low);
+    return big_cmp(&left, &right);
+}
+
+// The double nearest to digits * 10^exponent, ties to even. The first digit is nonzero, and
+// the value lies within [10^-324, 10^310).
+static double decimal_to_double(const char *digits, size_t count, long long exponent)
+{
+    uint64_t leading = 0;
+    size_t used = count < 19 ? count : 19;
+    for (size_t i = 0; i < used; ++i)
+        leading = leading * 10 + (uint64_t)(digits[i] - '0');
+    // Both operands are exact, so the one operation rounds correctly.
+    if (count <= 15 && exponent >= -22 && exponent <= 22)
+        return exponent >= 0 ? (double)leading * pow10_exact((int)exponent) : (double)leading / pow10_exact((int)-exponent);
+
+    double x = scale_pow10((double)leading, exponent + (long long)(count - used));
+    if (x > DBL_MAX)
+        x = DBL_MAX;
+
+    // value = num * 2^max(exponent, 0) / (den * 2^max(-exponent, 0))
+    Sv_Big num, den;
+    big_set(&num, 0);
+    for (size_t i = 0; i < count;)
+    {
+        uint32_t chunk = 0, scale = 1;
+        for (int n = 0; n < 9 && i < count; ++n, ++i)
+        {
+            chunk = chunk * 10 + (uint32_t)(digits[i] - '0');
+            scale *= 10;
+        }
+        big_mul_add(&num, scale, chunk);
+    }
+    big_set(&den, 1);
+    if (exponent >= 0)
+        big_mul_pow5(&num, exponent);
+    else
+        big_mul_pow5(&den, -exponent);
+    long long num_exp2 = exponent > 0 ? exponent : 0, den_exp2 = exponent < 0 ? -exponent : 0;
+
+    // Step to the nearest double. The estimate is only a few steps away.
+    for (;;)
+    {
+        uint64_t bits = double_to_bits(x);
+        if (bits > 0)
+        {
+            double below = bits_to_double(bits - 1);
+            int c = compare_halfway(&num, num_exp2, &den, den_exp2, below);
+            if (c < 0 || (c == 0 && (bits & 1)))
+            {
+                x = below;
+                continue;
+            }
+        }
+        int c = compare_halfway(&num, num_exp2, &den, den_exp2, x);
+        if (c > 0 || (c == 0 && (bits & 1)))
+        {
+            x = bits_to_double(bits + 1); // past DBL_MAX is infinity
+            if (x > DBL_MAX)
+                return x;
+            continue;
+        }
+        return x;
+    }
+}
+
 double string_view_to_double(String_View sv)
 {
     if (!sv.length)
@@ -168,65 +394,83 @@ double string_view_to_double(String_View sv)
         return NAN; // NaN (sign is irrelevant)
     }
 
-    // Integer part
-    double a = 0.0;
-    if (s >= end || (!ISDIGIT(*s) && *s != '.'))
-        return 0.0;
-
-    while (s < end && ISDIGIT(*s))
+    // Significant digits, without leading zeros. value = digits * 10^exponent
+    char digits[SV_DOUBLE_DIGITS + 1];
+    size_t count = 0;
+    long long exponent = 0;
+    int any = 0, truncated = 0;
+    for (; s < end && ISDIGIT(*s); ++s)
     {
-        a = a * 10.0 + (*s - '0');
-        ++s;
+        any = 1;
+        if (count == 0 && *s == '0')
+            continue;
+        if (count < SV_DOUBLE_DIGITS)
+            digits[count++] = *s;
+        else
+        {
+            ++exponent;
+            truncated |= *s != '0';
+        }
     }
-
-    // Fractional part
-    int e = 0;
     if (s < end && *s == '.')
     {
-        ++s;
-        while (s < end && ISDIGIT(*s))
+        for (++s; s < end && ISDIGIT(*s); ++s)
         {
-            a = a * 10.0 + (*s - '0');
-            e = e - 1;
-            ++s;
+            any = 1;
+            if (count == 0 && *s == '0')
+                --exponent;
+            else if (count < SV_DOUBLE_DIGITS)
+            {
+                digits[count++] = *s;
+                --exponent;
+            }
+            else
+                truncated |= *s != '0';
         }
     }
+    if (!any)
+        return 0.0;
 
-    // Exponent
+    // Exponent, only when at least one digit follows
     if (s < end && (*s == 'e' || *s == 'E'))
     {
-        ++s;
-        int sign = 1;
-        int i = 0;
-        if (s < end && *s == '+')
+        const char *p = s + 1;
+        int negative = 0;
+        if (p < end && (*p == '+' || *p == '-'))
+            negative = *p++ == '-';
+        long long e = 0;
+        for (; p < end && ISDIGIT(*p); ++p)
         {
-            ++s;
+            if (e < SV_EXPONENT_LIMIT)
+                e = e * 10 + (*p - '0');
         }
-        else if (s < end && *s == '-')
-        {
-            ++s;
-            sign = -1;
-        }
-        while (s < end && ISDIGIT(*s))
-        {
-            i = i * 10 + (*s - '0');
-            ++s;
-        }
-        e += i * sign;
+        exponent += negative ? -e : e;
     }
 
-    while (e > 0)
+    double result = 0.0;
+    if (count)
     {
-        a *= 10.0;
-        e--;
+        if (truncated)
+        {
+            // Stands in for the dropped digits, which can only break a tie.
+            digits[count++] = '1';
+            --exponent;
+        }
+        else
+        {
+            for (; digits[count - 1] == '0'; --count)
+                ++exponent;
+        }
+        // The value lies within [10^(magnitude - 1), 10^magnitude).
+        long long magnitude = (long long)count + exponent;
+        if (magnitude > 309)
+            result = INFINITY;
+        else if (magnitude >= -323)
+            result = decimal_to_double(digits, count, exponent);
+        if (result == 0.0 || result > DBL_MAX)
+            errno = ERANGE;
     }
-    while (e < 0)
-    {
-        a *= 0.1;
-        e++;
-    }
-
-    return neg ? -a : a;
+    return neg ? -result : result;
 }
 
 int string_view_is_integer(String_View sv, int base)
